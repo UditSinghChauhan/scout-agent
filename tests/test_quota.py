@@ -195,7 +195,7 @@ def test_token_cap_also_counts(tmp_path: Path) -> None:
 
 def test_model_without_a_known_cap_is_never_skipped(tmp_path: Path) -> None:
     led = ledger(tmp_path, {})
-    seed(led, A, 10_000)
+    seed(led, A, 2_000)  # twice Groq's published 1K RPD
     assert not led.near_cap("groq", "model-a", 0.9)
     assert led.usage("groq", "model-a").fraction is None
 

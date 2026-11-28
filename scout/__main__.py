@@ -1,11 +1,17 @@
-"""Scout CLI: ``python -m scout run "<goal>"`` with a Rich live trace."""
+"""Scout CLI: ``python -m scout run "<goal>"`` with a Rich live trace.
+
+``run --record`` also writes a cassette, ``replay-run <dir>`` re-executes one offline and
+``quota`` shows today's usage per model.
+"""
 
 from __future__ import annotations
 
 import json
 import logging
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -16,11 +22,14 @@ from rich.panel import Panel
 from rich.table import Table
 
 from scout.agent.orchestrator import Orchestrator
-from scout.config import load_settings
+from scout.cassette import CASSETTE_FILE, CassetteError, CassetteMissError, cassette_mode
+from scout.config import QUOTA_SKIP_RATIO, ROUTES, load_settings
 from scout.eval import collect, load_tasks, render, write_results
 from scout.events import Event, RunRecorder, load_trace
 from scout.insights import apply_feedback, insights_tables
 from scout.memory.store import MemoryStore, reset_memory
+from scout.quota import QuotaLedger
+from scout.session import recording_orchestrator, replay_orchestrator, report_diff
 from scout.ui.viewmodel import wait_line
 
 app = typer.Typer(add_completion=False, help="Scout: purpose-aware company research agent.")
@@ -155,10 +164,21 @@ def run(
     max_steps: Annotated[int | None, typer.Option(help="Override max planned steps.")] = None,
     max_llm_calls: Annotated[int | None, typer.Option(help="Override LLM-call budget.")] = None,
     user_context: Annotated[str | None, typer.Option(help="e.g. 'we sell X to Y'.")] = None,
+    record: Annotated[
+        bool,
+        typer.Option("--record", help="Record a cassette for `scout replay-run` (local only)."),
+    ] = False,
 ) -> None:
     """Research a company for a purpose and write a cited brief to runs/<run_id>/."""
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     settings = load_settings()
+    try:
+        mode = "record" if record else cassette_mode(settings.cassette)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if mode == "replay":
+        console.print("[red]SCOUT_CASSETTE=replay: use `scout replay-run <run_dir>` instead.[/]")
+        raise typer.Exit(1)
     overrides: dict[str, int] = {}
     if max_tool_calls is not None:
         overrides["max_tool_calls"] = max_tool_calls
@@ -169,11 +189,93 @@ def run(
         overrides["max_total_steps"] = max(max_steps, settings.max_total_steps)
     settings = settings.with_overrides(**overrides)
 
-    orchestrator = Orchestrator(settings, listener=_print_wait)
+    if mode == "record":
+        orchestrator, cassette = recording_orchestrator(
+            settings, goal, user_context, listener=_print_wait
+        )
+    else:
+        orchestrator, cassette = Orchestrator(settings, listener=_print_wait), None
     recorder = RunRecorder(settings.runs_dir, orchestrator.run_id)
     console.print(f"[dim]run_id {orchestrator.run_id} -> {recorder.run_dir}[/]")
-    for event in recorder.record(orchestrator.run(goal, user_context)):
-        render_event(event)
+    try:
+        for event in recorder.record(orchestrator.run(goal, user_context)):
+            render_event(event)
+    finally:
+        if cassette is not None:
+            cassette.close()
+            console.print(f"[dim]cassette: {cassette.path} ({cassette.total} calls)[/]")
+
+
+@app.command("replay-run")
+def replay_run(
+    run_dir: Annotated[Path, typer.Argument(help="A run directory recorded with --record.")],
+) -> None:
+    """Re-execute a recorded run from its cassette (no network, no quota) and check the brief.
+
+    The replay is written to <run_dir>/replay/; it must reproduce report.md byte for byte.
+    """
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    if not (run_dir / CASSETTE_FILE).is_file():
+        console.print(f"[red]No {CASSETTE_FILE} in {run_dir}; record with `scout run --record`.[/]")
+        raise typer.Exit(1)
+    out_dir = run_dir / "replay"
+    if out_dir.is_dir():
+        shutil.rmtree(out_dir)  # the previous replay's output, never the recording
+    with tempfile.TemporaryDirectory(prefix="scout-replay-") as work:
+        try:
+            orchestrator, cassette = replay_orchestrator(run_dir, Path(work))
+        except CassetteError as exc:
+            console.print(f"[red]{exc}[/]")
+            raise typer.Exit(1) from exc
+        recorder = RunRecorder(run_dir, "replay")
+        try:
+            for _event in recorder.record(
+                orchestrator.run(cassette.header["goal"], cassette.header.get("user_context"))
+            ):
+                pass
+        except CassetteMissError as exc:
+            console.print(f"[bold red]{exc}[/]")
+            raise typer.Exit(1) from None
+        finally:
+            orchestrator.store.close()
+    diff = report_diff(run_dir / "report.md", out_dir / "report.md")
+    used = f"{cassette.used}/{cassette.total} recorded calls used"
+    if diff is not None:
+        console.print(f"[bold red]Brief differs from the recording[/] ({used}):\n{diff}")
+        raise typer.Exit(1)
+    size = (out_dir / "report.md").stat().st_size if (out_dir / "report.md").is_file() else 0
+    console.print(f"[green]Brief reproduced byte for byte[/] ({size} bytes, {used}).")
+    if cassette.unused:
+        console.print(f"[yellow]{cassette.unused} recorded calls were never asked for.[/]")
+
+
+@app.command()
+def quota() -> None:
+    """Show today's requests and tokens per model against its free daily cap."""
+    settings = load_settings()
+    ledger = QuotaLedger.open(settings.db_path)
+    labels = list(dict.fromkeys(c.label for tier in ROUTES.values() for c in tier))
+    table = Table(title="Daily quota (free tier)")
+    for column in ("Model", "Quota day", "Requests", "Tokens", "Used", "Resets"):
+        table.add_column(column)
+    for usage in ledger.today(labels):
+        fraction = usage.fraction
+        used = "n/a" if fraction is None else f"{fraction:.0%}"
+        style = "red" if fraction is not None and fraction >= QUOTA_SKIP_RATIO else ""
+        reset = ledger.next_reset(usage.provider).astimezone().strftime("%Y-%m-%d %H:%M %Z")
+        table.add_row(
+            usage.label,
+            usage.quota_day,
+            f"{usage.requests}/{usage.request_cap or '?'}",
+            f"{usage.tokens}/{usage.token_cap or '?'}",
+            f"[{style}]{used}[/]" if style else used,
+            reset,
+        )
+    console.print(table)
+    console.print(
+        f"[dim]Models are skipped at {QUOTA_SKIP_RATIO:.0%} of a known cap; '?' = no published "
+        "cap (counted, never skipped).[/]"
+    )
 
 
 def _load_final(runs_dir: Path, run_id: str) -> dict[str, Any] | None:
