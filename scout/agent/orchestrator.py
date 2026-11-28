@@ -439,10 +439,12 @@ class Orchestrator:
         state.stage = "synthesize"
         if state.task is None or state.playbook is None:
             raise OrchestratorStateError("synthesize needs a task and a playbook")
-        # Synthesis always runs; it gets a short grace period past the wall clock.
+        # Synthesis always runs; it gets a short grace period past the wall clock and the last
+        # share of each daily cap (so a quota stop still ends with a written brief).
         self.llm.deadline = (
             self._started + self.settings.max_wall_clock_s + self.settings.synthesis_grace_s
         )
+        self.llm.use_quota_reserve()
         note = self.budget.exhausted_reason
         if note:
             note = f"budget reached: {note}"
@@ -643,6 +645,7 @@ class Orchestrator:
         )
 
     def _finish(self, state: RunState) -> Event:
+        self.budget.quota_ok()  # a quota stop in intake or planning still reports "quota"
         metrics = self.metrics(state)
         cited, total = citation_stats(state.brief, state.ledger) if state.brief else (0, 0)
         metrics_payload = {

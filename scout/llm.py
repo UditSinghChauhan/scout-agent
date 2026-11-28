@@ -11,14 +11,17 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol, TypeVar
+from typing import TYPE_CHECKING, Protocol, TypeVar
 
 import openai
 from pydantic import BaseModel, ValidationError
 
 from scout.config import Settings, load_settings
+
+if TYPE_CHECKING:
+    import httpx2  # the openai SDK's HTTP client (a dependency of openai)
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +69,10 @@ class QuotaExhaustedError(LLMError):
         self.reset_after = reset_after
 
 
+class DailyCapReachedError(LLMError):
+    """Every candidate of the tier is at its share of the daily cap (quota ledger)."""
+
+
 class CandidateUnavailableError(LLMError):
     """401/403/404: this provider or model cannot be used in this run."""
 
@@ -92,6 +99,9 @@ class ChatResult:
     estimated: bool = False
     provider: str = ""
     model: str = ""
+    # Daily request limit and remaining count from x-ratelimit-*-requests headers, when sent.
+    limit_requests: int | None = None
+    remaining_requests: int | None = None
 
 
 class ChatBackend(Protocol):
@@ -237,6 +247,15 @@ def _retry_after(exc: Exception) -> float | None:
     return parse_wait(str(exc))
 
 
+def _header_int(headers: Mapping[str, str], name: str) -> int | None:
+    """Integer header value, or None when missing or malformed."""
+    value = headers.get(name)
+    try:
+        return int(value) if value is not None else None
+    except ValueError:
+        return None
+
+
 class OpenAIBackend:
     """ChatBackend over the ``openai`` SDK for one OpenAI-compatible endpoint."""
 
@@ -247,6 +266,7 @@ class OpenAIBackend:
         timeout: float = 60.0,
         provider: str = "",
         params: dict[str, str] | None = None,
+        http_client: httpx2.Client | None = None,
     ) -> None:
         if not api_key:
             raise LLMError("LLM_API_KEY is not set (see .env.example)")
@@ -254,7 +274,11 @@ class OpenAIBackend:
         self.params = params or {}
         # SDK retries are disabled: LLM.complete owns backoff so behaviour is uniform and testable.
         self._client = openai.OpenAI(
-            api_key=api_key, base_url=base_url or None, timeout=timeout, max_retries=0
+            api_key=api_key,
+            base_url=base_url or None,
+            timeout=timeout,
+            max_retries=0,
+            http_client=http_client,
         )
 
     @classmethod
@@ -276,12 +300,13 @@ class OpenAIBackend:
         if json_mode:
             extra["response_format"] = {"type": "json_object"}
         try:
-            response = self._client.chat.completions.create(
+            raw = self._client.chat.completions.with_raw_response.create(
                 model=model,
                 messages=list(messages),  # type: ignore[arg-type]
                 temperature=temperature,
                 **extra,  # type: ignore[arg-type]
             )
+            response = raw.parse()
         except openai.OpenAIError as exc:
             rejected = rejected_generation(exc)
             if rejected is not None:
@@ -302,13 +327,19 @@ class OpenAIBackend:
                 raise CandidateUnavailableError(f"HTTP {code} for {model}") from exc
             raise LLMError(f"{type(exc).__name__}: {str(exc)[:300]}") from exc
         text = (response.choices[0].message.content or "") if response.choices else ""
+        # Groq: the -requests headers always refer to requests per day (-tokens is per minute).
+        limits = {
+            "limit_requests": _header_int(raw.headers, "x-ratelimit-limit-requests"),
+            "remaining_requests": _header_int(raw.headers, "x-ratelimit-remaining-requests"),
+        }
         usage = response.usage
         if usage is None:
             prompt = sum(estimate_tokens(m.get("content", "")) for m in messages)
-            return ChatResult(text, prompt, estimate_tokens(text), True, self.provider, model)
-        return ChatResult(
-            text, usage.prompt_tokens, usage.completion_tokens, False, self.provider, model
-        )
+            return ChatResult(
+                text, prompt, estimate_tokens(text), True, self.provider, model, **limits
+            )
+        prompt, completion = usage.prompt_tokens, usage.completion_tokens
+        return ChatResult(text, prompt, completion, False, self.provider, model, **limits)
 
 
 def extract_json_text(text: str) -> str:
@@ -365,6 +396,7 @@ class LLM:
         self._clock = clock
         self.deadline: float | None = None
         self.usage = UsageTracker()
+        self.quota_stopped = False  # set once a call hit DailyCapReachedError
         self.notices: list[tuple[str, dict[str, object]]] = []
         # Called synchronously before a backoff wait, so a UI can show it while it waits.
         self.listener: Callable[[str, dict[str, object]], None] | None = None
@@ -385,6 +417,12 @@ class LLM:
     def routed(self) -> bool:
         """True when a RouterBackend picks the model per tier."""
         return bool(getattr(self.backend, "is_router", False))
+
+    def use_quota_reserve(self) -> None:
+        """Let the final stages use the last share of each daily cap (router backends only)."""
+        policy = getattr(self.backend, "quota_policy", None)
+        if policy is not None:
+            policy.use_reserve()
 
     def _model(self, model: str | None, fast: bool) -> str:
         """Resolve which model name to use for a call (the router picks its own)."""
@@ -421,6 +459,9 @@ class LLM:
                 result = self.backend.chat(
                     model=name, messages=messages, json_mode=json_mode, temperature=temp, tier=tier
                 )
+            except DailyCapReachedError:
+                self.quota_stopped = True
+                raise
             except TransientLLMError as exc:
                 if attempt == attempts - 1:
                     raise LLMError(f"LLM call failed after {attempts} attempts: {exc}") from exc
@@ -521,12 +562,23 @@ class LLM:
 
 
 def make_backend(settings: Settings, clock: Callable[[], float] = time.monotonic) -> ChatBackend:
-    """RouterBackend when provider keys are configured, else the single LLM_* provider."""
+    """RouterBackend when provider keys are configured, else the single LLM_* provider.
+
+    The router gets the quota ledger in the memory database, so daily caps hold across runs.
+    """
+    import sqlite3
+
     from scout.config import router_enabled
+    from scout.quota import QuotaLedger
     from scout.router import RouterBackend
 
     if router_enabled(settings):
-        return RouterBackend.from_settings(settings, clock)
+        try:
+            ledger: QuotaLedger | None = QuotaLedger.open(settings.db_path)
+        except (OSError, sqlite3.Error):
+            logger.exception("Quota ledger unavailable; daily caps are not enforced this run")
+            ledger = None
+        return RouterBackend.from_settings(settings, clock, ledger)
     return OpenAIBackend.from_settings(settings)
 
 

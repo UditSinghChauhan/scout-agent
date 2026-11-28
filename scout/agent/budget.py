@@ -1,4 +1,4 @@
-"""Run budgets (docs/SPEC.md §4): tool calls, LLM calls and wall clock, all from config."""
+"""Run budgets (docs/SPEC.md §4): tool calls, LLM calls, wall clock and daily provider quota."""
 
 from __future__ import annotations
 
@@ -40,6 +40,8 @@ class Budget:
 
     def llm_available(self) -> bool:
         """True if another agent LLM call fits, keeping the synthesis reserve."""
+        if not self.quota_ok():
+            return False
         limit = self.settings.max_llm_calls - SYNTHESIS_RESERVE
         if self.llm.usage.llm_calls >= limit:
             return self._exhaust(f"LLM calls ({self.settings.max_llm_calls})")
@@ -48,6 +50,12 @@ class Budget:
     def charge_tool(self) -> None:
         """Count one tool call."""
         self.tool_calls += 1
+
+    def quota_ok(self) -> bool:
+        """False (budget reason "quota") once every model reached its daily-cap share."""
+        if self.llm.quota_stopped:
+            return self._exhaust("quota")
+        return True
 
     def _time_ok(self) -> bool:
         """Wall-clock check."""
