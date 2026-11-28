@@ -41,6 +41,8 @@ class Settings:
     gemini_api_key: str = field(default="", repr=False)
     router_max_wait_s: float = 20.0  # a longer 429 wait puts the candidate in cooldown
     synthesis_grace_s: float = 60.0  # synthesis may run this long past the wall clock
+    # Cassettes: "record" writes runs/<run_id>/cassette.jsonl; replays use `scout replay-run`.
+    cassette: str = "off"
 
     # Search.
     tavily_api_key: str = field(default="", repr=False)

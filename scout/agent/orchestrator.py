@@ -109,13 +109,17 @@ class Orchestrator:
         run_id: str | None = None,
         store: MemoryStore | None = None,
         listener: Callable[[str, dict[str, object]], None] | None = None,
+        started_at: datetime | None = None,
     ) -> None:
         self.settings = settings
         self.llm = llm or LLM(settings=settings)
         self.store = store if store is not None else MemoryStore(settings.db_path)
-        self.registry = registry or build_registry(settings, store=self.store)
+        # Memory freshness is judged against the run's start, so a replay recalls the same facts.
+        self.started_at = started_at or now_utc()
+        self.registry = registry or build_registry(
+            settings, store=self.store, now=lambda: self.started_at
+        )
         self.run_id = run_id or new_run_id()
-        self.started_at = now_utc()
         if listener is not None:
             self.llm.listener = listener  # e.g. the UI shows rate-limit waits as they start
         self.clock = self.llm.clock
@@ -203,6 +207,7 @@ class Orchestrator:
                 s.news_ttl_days,
                 s.memory_max_facts - len(fresh),
                 s.memory_max_chars,
+                now=self.started_at,
                 relevance=relevance,
             )
             fresh += f
