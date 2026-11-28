@@ -2,7 +2,7 @@
 
 **A purpose-aware company intelligence agent: give it a company and a reason, and it plans research around that reason, cites every claim, checks its own work, and gets faster with every run.**
 
-[![CI](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml) ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB) ![258 offline tests](https://img.shields.io/badge/tests-258%20offline-14A38B) ![No agent framework](https://img.shields.io/badge/agent-hand--written%20state%20machine-111827) ![License: MIT](https://img.shields.io/badge/license-MIT-F2A93B)
+[![CI](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml) ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB) ![Offline tests](https://img.shields.io/badge/tests-offline-14A38B) ![No agent framework](https://img.shields.io/badge/agent-hand--written%20state%20machine-111827) ![License: MIT](https://img.shields.io/badge/license-MIT-F2A93B)
 
 **▶️ Live demo:** [scout-agent on Streamlit](https://scout-agent-bcqfwi4o8mgdxqc3ydjrex.streamlit.app/) (replays recorded runs, no sign-in) &nbsp;·&nbsp; **📊 Deck:** [Scout_deck.pdf](docs/Scout_deck.pdf) · [Scout_deck.pptx](docs/Scout_deck.pptx) &nbsp;·&nbsp; **🏗️ Architecture:** [docs/architecture.md](docs/architecture.md) &nbsp;·&nbsp; **🧪 Evals:** [evals/results.md](evals/results.md) &nbsp;·&nbsp; **📁 Real runs:** [examples/](examples/)
 
@@ -15,8 +15,8 @@
 | **Problem** | A sales rep, a competitor analyst and an interview candidate need *different* facts about the same company, but research agents run one generic prompt. |
 | **Approach** | Intake → Recall → Plan → [Execute ⇄ Critique]* → Synthesize → Verify → Reflect, as an explicit state machine with budgets on every loop. |
 | **Agentic patterns** | Plan-and-Execute, ReAct with tools, critic routing (retry / replan / unknown), deterministic self-verification, Reflexion-style lessons, human feedback, provider failover. |
-| **Trust** | Every claim cites collected evidence (100% coverage across 13 runs); numbers must appear in a cited snippet; 7 unverifiable claims went to *Unknowns* instead of the brief. |
-| **Learning** | Same question asked twice: **−33% tool calls, −29% LLM calls, −24% tokens, −51% time**, with 2× the facts reused ([proof](#how-it-learns-with-use)). |
+| **Trust** | Before verification, 96.3% of claims cited collected evidence (130 of 135, pooled over 11 runs; lowest run 78.9%). The verifier flagged 22 claims (missing citations or numbers not in a cited snippet); 7 it could not fix went to *Unknowns* instead of the brief, so every published claim cites evidence. |
+| **Learning** | Same question asked twice: **−49% active time (−51% wall clock)**, −33% tool calls, −29% LLM calls, −24% tokens, with 2× the facts reused; one run pair, repeats coming in the eval PR ([proof](#how-it-learns-with-use)). |
 | **Try it** | Open the [live demo](https://scout-agent-bcqfwi4o8mgdxqc3ydjrex.streamlit.app/), or clone, install and run `python -m scout ui`; no API key is needed to replay the recorded runs. |
 
 **Contents:** [Quickstart](#quickstart) · [Architecture](#architecture) · [Agentic patterns](#agentic-patterns-map) · [How it learns](#how-it-learns-with-use) · [Sample I/O](#sample-input-and-output) · [Evals](#evals) · [Reliability and safety](#reliability-and-safety) · [Design decisions](#design-decisions-and-trade-offs) · [Limitations](#limitations-and-future-work) · [Development](#development)
@@ -47,9 +47,9 @@ scout/tools/      web_search, fetch_page (SSRF guard), registry, cache
 scout/memory/     SQLite store: runs, facts, sources, lessons, feedback
 scout/prompts/    one Markdown prompt per stage
 scout/ui/ app/    Streamlit UI: live runs, replay, insights
-examples/         5 recorded real runs: trace.jsonl, report.md, metrics.json
+examples/         11 recorded real runs: trace.jsonl, report.md, metrics.json
 evals/            task set and results from recorded runs
-tests/            258 offline tests (fake LLM + fake search), one file per area
+tests/            offline tests (fake LLM + fake search), one file per area
 docs/             deck, architecture, spec, screenshots
 .github/          CI: ruff + pytest on Python 3.11 and 3.12
 ```
@@ -108,16 +108,16 @@ Prompts live in [`scout/prompts/`](scout/prompts/); all settings and budgets in 
 2. **Source reliability.** The critic rates every source it saw as useful or useless; each domain's score is `(useful + 1) / (useful + useless + 2)`, and search results are gently re-ranked by it. User 👍/👎 feed the same scores.
 3. **Strategy lessons (Reflexion-style).** After each run the reflector writes 1–3 short, general lessons for that purpose and votes on the lessons it was given. The top 3 per purpose are injected into the next plan and shown in the UI.
 
-All three proofs below come from four live runs recorded in the UI after a memory reset (committed in [`examples/`](examples/); numbers exactly as in each run's `metrics.json`).
+All three proofs below come from four live runs recorded in the UI after a memory reset (committed in [`examples/`](examples/); numbers as regenerated by `python -m scout eval --from-runs` from each run's trace).
 
-**a. Same question asked twice: run 2 → run 4** (`Prep me for an SDE intern interview at Zoho.`, from `scripts/demo_summary.py`)
+**a. Same question asked twice: run 2 → run 4** (`Prep me for an SDE intern interview at Zoho.`, from [`evals/results.md`](evals/results.md))
 
-| run | memory steps | facts reused | tool calls | LLM calls | tokens | seconds | coverage % |
-|---|---|---|---|---|---|---|---|
-| [run 2 · 20260927-163916-c8fa](examples/20260927-163916-c8fa/) | 1 | 6 | 12 | 31 | 40,040 | 203.7 | 100.0 |
-| [run 4 · 20260927-175700-2f13](examples/20260927-175700-2f13/) | 1 | 12 | 8 | 22 | 30,478 | 99.1 | 100.0 |
+| run | memory steps | facts reused | tool calls | LLM calls | tokens | seconds | wait s | active s | pre-verify coverage % | flagged | coverage % |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| [run 2 · 20260927-163916-c8fa](examples/20260927-163916-c8fa/) | 1 | 6 | 12 | 31 | 40,040 | 203.7 | 66.0 | 137.7 | 88.9 | 2 | 100.0 |
+| [run 4 · 20260927-175700-2f13](examples/20260927-175700-2f13/) | 1 | 12 | 8 | 22 | 30,478 | 99.1 | 29.0 | 70.1 | 100.0 | 2 | 100.0 |
 
-The second time, Scout reused twice as many verified facts and needed 33% fewer tool calls, 29% fewer LLM calls, 24% fewer tokens and half the time. It also planned with the 3 lessons run 2 wrote. Honest note: run 2 stopped at its 12-tool-call budget, so its cost is, if anything, understated.
+The second time, Scout reused twice as many verified facts and needed 33% fewer tool calls, 29% fewer LLM calls, 24% fewer tokens and 49% less active time (51% less wall-clock time; rate-limit waits fell from 66 s to 29 s). Before verification, run 2 cited 8 of its 9 claims and run 4 all 12; the verifier flagged 2 claims in each. It also planned with the 3 lessons run 2 wrote. Honest notes: this is one run pair, and repeats come in the eval PR; run 2 stopped at its 12-tool-call budget, so its cost is, if anything, understated.
 
 **b. Same company, different purpose: run 1 (sales) vs run 2 (interview prep)**
 
@@ -173,10 +173,12 @@ Full files: [report.md](examples/20260927-155410-bc87/report.md) · [trace.jsonl
 |---|---|---|---|---|---|
 | competitor | 1 | 33,936 | 148.2 | 100.0 | 0 |
 | interview_prep | 5 | 30,478 | 99.1 | 100.0 | 2 |
-| sales_prospect | 7 | 40,444 | 155.3 | 100.0 | 1 |
-| all | 13 | 38,190 | 137.0 | 100.0 | 3 |
+| sales_prospect | 5 | 40,444 | 155.3 | 100.0 | 1 |
+| all | 11 | 38,190 | 122.0 | 100.0 | 3 |
 
-Across these 13 runs the verifier flagged 24 claims (missing citations or numbers not found in the cited snippet); 7 could not be fixed in the revision pass and were moved to Unknowns instead of being published. `python -m scout eval --live evals/tasks.yaml` runs one fresh task per purpose.
+Across these 11 runs the verifier flagged 22 claims (missing citations or numbers not found in the cited snippet); 7 could not be fixed in the revision pass and were moved to Unknowns instead of being published. `python -m scout eval --live evals/tasks.yaml` runs one fresh task per purpose.
+
+These runs predate the snippet provenance check (`17e8102`): 4 were recorded at `d22837f`, and the 7 earlier ones predate commit recording (not recorded); fresh measurements come in the eval PR. 2 dev runs excluded: they cite personal profile pages, recorded before the personal-data guard existed.
 
 Run 2 vs run 4 in the Insights tab (recorded runs, no database needed):
 
@@ -191,7 +193,7 @@ Run 2 vs run 4 in the Insights tab (recorded runs, no database needed):
 - **SSRF guard:** `fetch_page` allows only http/https, blocks localhost, private, link-local and other non-public addresses, re-checks every redirect, caps size and time.
 - **Personal data:** roles only. Personal profile pages are never fetched or cited, lessons recommending them are discarded, and emails and phone numbers are scrubbed from the brief.
 - **Provider router:** ordered candidates per tier with cooldowns on quota errors and long rate limits, failover on 401/403/404, every switch traced; rate-limit waits are shown live.
-- **Tests:** 258 offline tests (`pytest -q`), no network: fakes for the LLM and search, including a Streamlit AppTest of the UI.
+- **Tests:** offline tests (`pytest -q`), no network: fakes for the LLM and search, including a Streamlit AppTest of the UI.
 
 ## Design decisions and trade-offs
 
@@ -224,7 +226,7 @@ Future work: scheduled recurring runs (competitor tracking), vector memory for f
 ```bash
 pip install -r requirements.txt
 ruff check .          # lint (rules in pyproject.toml)
-pytest -q             # 258 offline tests; no network, no API keys
+pytest -q             # offline tests; no network, no API keys
 python scripts/smoke.py   # optional: one real LLM + search + fetch round trip (needs .env)
 ```
 
