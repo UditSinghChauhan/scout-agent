@@ -109,13 +109,17 @@ class Orchestrator:
         run_id: str | None = None,
         store: MemoryStore | None = None,
         listener: Callable[[str, dict[str, object]], None] | None = None,
+        started_at: datetime | None = None,
     ) -> None:
         self.settings = settings
         self.llm = llm or LLM(settings=settings)
         self.store = store if store is not None else MemoryStore(settings.db_path)
-        self.registry = registry or build_registry(settings, store=self.store)
+        # Memory freshness is judged against the run's start, so a replay recalls the same facts.
+        self.started_at = started_at or now_utc()
+        self.registry = registry or build_registry(
+            settings, store=self.store, now=lambda: self.started_at
+        )
         self.run_id = run_id or new_run_id()
-        self.started_at = now_utc()
         if listener is not None:
             self.llm.listener = listener  # e.g. the UI shows rate-limit waits as they start
         self.clock = self.llm.clock
@@ -203,6 +207,7 @@ class Orchestrator:
                 s.news_ttl_days,
                 s.memory_max_facts - len(fresh),
                 s.memory_max_chars,
+                now=self.started_at,
                 relevance=relevance,
             )
             fresh += f
@@ -439,10 +444,12 @@ class Orchestrator:
         state.stage = "synthesize"
         if state.task is None or state.playbook is None:
             raise OrchestratorStateError("synthesize needs a task and a playbook")
-        # Synthesis always runs; it gets a short grace period past the wall clock.
+        # Synthesis always runs; it gets a short grace period past the wall clock and the last
+        # share of each daily cap (so a quota stop still ends with a written brief).
         self.llm.deadline = (
             self._started + self.settings.max_wall_clock_s + self.settings.synthesis_grace_s
         )
+        self.llm.use_quota_reserve()
         note = self.budget.exhausted_reason
         if note:
             note = f"budget reached: {note}"
@@ -643,6 +650,7 @@ class Orchestrator:
         )
 
     def _finish(self, state: RunState) -> Event:
+        self.budget.quota_ok()  # a quota stop in intake or planning still reports "quota"
         metrics = self.metrics(state)
         cited, total = citation_stats(state.brief, state.ledger) if state.brief else (0, 0)
         metrics_payload = {

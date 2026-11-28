@@ -39,12 +39,14 @@ python -m scout ui          # then open http://localhost:8501
 
 **No API key is needed to replay the example runs**: pick any `example · …` run in the sidebar. Live runs need a Groq and/or Gemini key in `.env` (free tiers work). From the terminal: `python -m scout run "Prep me for an SDE intern interview at Zoho."`.
 
+**Spend each free token once.** `python -m scout run --record "…"` also saves every LLM, search and fetch call to `runs/<run_id>/cassette.jsonl`; `python -m scout replay-run runs/<run_id>` re-executes the agent from it with no network or quota and checks the brief is reproduced byte for byte. `python -m scout quota` shows today's requests and tokens per model; live runs skip a model at 90% of its free daily cap and stop with budget reason `quota` when every model is there. Cassettes stay local (gitignored): they contain the fetched page text.
+
 ### Repository map
 
 ```text
 scout/agent/      orchestrator (state machine), intake, planner, executor, critic, synthesizer, verifier, reflector
 scout/tools/      web_search, fetch_page (SSRF guard), registry, cache
-scout/memory/     SQLite store: runs, facts, sources, lessons, feedback
+scout/memory/     SQLite store: runs, facts, sources, lessons, feedback, daily quota ledger
 scout/prompts/    one Markdown prompt per stage
 scout/ui/ app/    Streamlit UI: live runs, replay, insights
 examples/         11 recorded real runs: trace.jsonl, report.md, metrics.json

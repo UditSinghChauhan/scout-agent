@@ -10,6 +10,7 @@ Schema changes after the baseline are ordered migrations tracked in ``PRAGMA use
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from collections.abc import Iterable
@@ -20,6 +21,8 @@ from urllib.parse import urlsplit
 
 from scout.schemas import Evidence, Fact, Lesson
 from scout.textutil import keywords, overlap
+
+logger = logging.getLogger(__name__)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -50,7 +53,13 @@ CREATE TABLE IF NOT EXISTS feedback (
 _MIGRATIONS: tuple[str, ...] = (
     # v1: facts saved before the executor's provenance check stay at 0 and are not recalled.
     "ALTER TABLE facts ADD COLUMN provenance_checked INTEGER DEFAULT 0",
+    # v2: daily quota ledger (scout/quota.py), one row per provider, model and quota day.
+    "CREATE TABLE IF NOT EXISTS quota_usage ("
+    " provider TEXT NOT NULL, model TEXT NOT NULL, quota_day TEXT NOT NULL,"
+    " requests INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, updated_at TEXT,"
+    " PRIMARY KEY (provider, model, quota_day))",
 )
+BUSY_TIMEOUT_MS = 5_000  # a second writer (UI and CLI at once) waits instead of failing
 
 _ENTITY_SUFFIXES = re.compile(
     r"\b(private limited|pvt\.? ltd\.?|pvt|ltd\.?|limited|inc\.?|incorporated|"
@@ -113,6 +122,7 @@ class MemoryStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(path))
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS:d}")
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(_SCHEMA)
@@ -426,8 +436,30 @@ class MemoryStore:
         return [dict(r) for r in self.conn.execute("SELECT * FROM feedback ORDER BY id")]
 
 
+def _quota_rows(db_path: Path) -> list[tuple[Any, ...]]:
+    """The quota ledger rows of a database, or [] when it has none or cannot be read.
+
+    Best effort: reset is the way out of a broken database, so it must never fail here.
+    """
+    if not db_path.exists():
+        return []
+    try:
+        conn = sqlite3.connect(str(db_path))
+        try:
+            return [tuple(r) for r in conn.execute("SELECT * FROM quota_usage")]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        logger.warning("Could not read the quota ledger from %s; it is reset too", db_path)
+        return []
+
+
 def reset_memory(db_path: Path, cache_dir: Path | None = None) -> list[str]:
-    """Delete the memory database (and its WAL files), optionally the cache. Returns paths."""
+    """Delete the memory database (and its WAL files), optionally the cache. Returns paths.
+
+    The quota ledger survives: wiping memory must not forget how much of today's quota is spent.
+    """
+    quota = _quota_rows(db_path)
     removed = []
     for path in (
         db_path,
@@ -437,6 +469,12 @@ def reset_memory(db_path: Path, cache_dir: Path | None = None) -> list[str]:
         if path.exists():
             path.unlink()
             removed.append(str(path))
+    if quota:
+        store = MemoryStore(db_path)
+        marks = ", ".join("?" * len(quota[0]))
+        store.conn.executemany(f"INSERT INTO quota_usage VALUES ({marks})", quota)  # noqa: S608
+        store.conn.commit()
+        store.close()
     if cache_dir is not None and cache_dir.exists():
         import shutil
 

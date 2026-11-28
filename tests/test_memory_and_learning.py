@@ -14,7 +14,7 @@ from scout.agent.reflector import Reflection, reflect
 from scout.config import Settings
 from scout.events import RunRecorder, load_trace
 from scout.insights import apply_feedback, insights_tables
-from scout.memory.store import MemoryStore, normalize_entity, score
+from scout.memory.store import _MIGRATIONS, MemoryStore, normalize_entity, score
 from scout.schemas import Evidence, Fact, Lesson, ResearchPlan, Step
 from scout.textutil import dedupe
 from scout.tools.registry import build_registry
@@ -156,7 +156,7 @@ def test_old_schema_db_loads_and_its_facts_are_ignored(tmp_path: Path) -> None:
     assert "No fresh facts" in recall_tool_text(tmp_path, store)
     assert [f.claim for f in store.facts("zoho", include_unchecked=True)] == [LEGACY_CLAIM]
     version, columns = schema_state(store)
-    assert version == 1 and "provenance_checked" in columns
+    assert version == len(_MIGRATIONS) and "provenance_checked" in columns
 
 
 def test_migration_is_a_noop_on_second_open(tmp_path: Path) -> None:
@@ -165,7 +165,7 @@ def test_migration_is_a_noop_on_second_open(tmp_path: Path) -> None:
     before = schema_state(first)
     first.close()
     second = MemoryStore(path)
-    assert before[0] == 1 and before[1].count("provenance_checked") == 1
+    assert before[0] == len(_MIGRATIONS) and before[1].count("provenance_checked") == 1
     assert schema_state(second) == before
     assert len(second.facts("zoho", include_unchecked=True)) == 1
 
@@ -213,7 +213,7 @@ def test_two_stores_migrating_the_same_old_db_both_open(
     [second] = others
     for store in (first, second):
         version, columns = schema_state(store)
-        assert version == 1 and columns.count("provenance_checked") == 1
+        assert version == len(_MIGRATIONS) and columns.count("provenance_checked") == 1
 
 
 def test_new_fact_is_recalled(tmp_path: Path) -> None:

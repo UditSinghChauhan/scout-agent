@@ -8,6 +8,11 @@ them in order:
 - 401/403/404 -> candidate disabled for the rest of the run, fail over;
 - a short 429/5xx -> re-raised as ``TransientLLMError`` so ``LLM.complete`` backs off and retries.
 
+With a :class:`~scout.quota.QuotaLedger`, a candidate that has used ``quota_policy.ratio`` of its
+daily cap is skipped before any request is sent; every success is counted (and corrected from the
+provider's rate-limit headers). When every candidate of a tier is at its cap the router raises
+``DailyCapReachedError`` and the run stops with budget reason "quota".
+
 Every change of the candidate serving a tier is recorded as a ``provider_switched`` notice
 (from, to, reason). When a cooldown ends, the preferred candidate is used again.
 """
@@ -25,12 +30,14 @@ from scout.llm import (
     CandidateUnavailableError,
     ChatBackend,
     ChatResult,
+    DailyCapReachedError,
     LLMError,
     Message,
     OpenAIBackend,
     QuotaExhaustedError,
     TransientLLMError,
 )
+from scout.quota import QuotaLedger, QuotaPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -56,13 +63,18 @@ class RouterBackend:
     max_wait_s: float = 20.0
     clock: Callable[[], float] = time.monotonic
     is_router: bool = True
+    ledger: QuotaLedger | None = None
+    quota_policy: QuotaPolicy = field(default_factory=QuotaPolicy)
     _state: dict[str, _State] = field(default_factory=dict)
     _active: dict[str, str] = field(default_factory=dict)
     _switches: list[dict[str, object]] = field(default_factory=list)
 
     @classmethod
     def from_settings(
-        cls, settings: Settings, clock: Callable[[], float] = time.monotonic
+        cls,
+        settings: Settings,
+        clock: Callable[[], float] = time.monotonic,
+        ledger: QuotaLedger | None = None,
     ) -> RouterBackend:
         """Build candidates from ``ROUTES``, skipping providers whose key is missing."""
         backends: dict[str, ChatBackend] = {}
@@ -85,7 +97,7 @@ class RouterBackend:
                 routes[tier].append(cand)
         if not any(routes.values()):
             raise LLMError("No LLM provider key found (set GROQ_API_KEY or GEMINI_API_KEY)")
-        return cls(routes, backends, settings.router_max_wait_s, clock)
+        return cls(routes, backends, settings.router_max_wait_s, clock, ledger=ledger)
 
     def pop_switches(self) -> list[dict[str, object]]:
         """Return and clear recorded provider switches."""
@@ -118,10 +130,15 @@ class RouterBackend:
         """Send the request to the first usable candidate of ``tier``, failing over as needed."""
         candidates = self.routes.get(tier) or self.routes.get("smart") or []
         reason = ""
+        capped = 0
         for cand in candidates:
             st = self._state.setdefault(cand.label, _State())
             if st.disabled or st.cooldown_until > self.clock():
                 reason = reason or f"{cand.label} unavailable: {st.reason}"
+                continue
+            if self._at_cap(cand):
+                capped += 1
+                reason = reason or f"{cand.label} at {self.quota_policy.ratio:.0%} of daily cap"
                 continue
             try:
                 result = self.backends[cand.label].chat(
@@ -137,6 +154,8 @@ class RouterBackend:
             except QuotaExhaustedError as exc:
                 wait = exc.reset_after if exc.reset_after else DAILY_COOLDOWN_S
                 st.cooldown_until, st.reason = self.clock() + wait, "daily quota"
+                if self.ledger is not None:
+                    self.ledger.mark_exhausted(cand.provider, cand.model)
                 reason = f"{exc} (reset in {wait:.0f}s)"
             except TransientLLMError as exc:
                 short = exc.retry_after is None or exc.retry_after <= self.max_wait_s
@@ -150,11 +169,30 @@ class RouterBackend:
                 reason = f"rate limited ({wait:.0f}s cooldown)"
             else:
                 st.recent_429 = 0
+                self._count(cand, result)
                 self._note_active(tier, cand, self._switch_reason(tier, cand, reason))
                 return replace(result, provider=cand.provider, model=cand.model)
             logger.warning("Router: %s -> %s", cand.label, reason)
             self._active.setdefault(tier, cand.label)
+        if candidates and capped == len(candidates):
+            raise DailyCapReachedError(f"every {tier} model is at its daily cap ({reason})")
         raise self._exhausted(candidates, reason)
+
+    def _at_cap(self, cand: Candidate) -> bool:
+        """True when the ledger says ``cand`` reached the policy's share of its daily cap."""
+        if self.ledger is None:
+            return False
+        return self.ledger.near_cap(cand.provider, cand.model, self.quota_policy.ratio)
+
+    def _count(self, cand: Candidate, result: ChatResult) -> None:
+        """Record a successful request in the ledger, then apply the provider's own count."""
+        if self.ledger is None:
+            return
+        tokens = result.prompt_tokens + result.completion_tokens
+        self.ledger.record(cand.provider, cand.model, tokens)
+        self.ledger.correct(
+            cand.provider, cand.model, result.limit_requests, result.remaining_requests
+        )
 
     def _switch_reason(self, tier: str, cand: Candidate, reason: str) -> str:
         """Why ``cand`` now serves ``tier`` (failover reason or a recovered preference)."""

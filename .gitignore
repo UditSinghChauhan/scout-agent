@@ -6,6 +6,9 @@
 # Runtime data
 /data/
 /runs/
+# Cassettes and memory snapshots (scout run --record) hold third-party page text: local only
+**/cassette.jsonl
+**/memory.db
 
 # Environment
 .venv/

@@ -11,7 +11,8 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from scout.config import Settings
 from scout.memory.store import MemoryStore, normalize_entity
@@ -20,6 +21,9 @@ from scout.schemas import Observation
 from scout.tools.cache import DiskCache
 from scout.tools.fetch_page import fetch_text, focus_text
 from scout.tools.web_search import SearchProvider, SearchResult, rerank_by_source, web_search
+
+if TYPE_CHECKING:
+    from scout.cassette import Cassette
 
 logger = logging.getLogger(__name__)
 
@@ -155,26 +159,51 @@ def build_registry(
     fetcher: Callable[[str], str] | None = None,
     cache: DiskCache | None = None,
     store: MemoryStore | None = None,
+    cassette: Cassette | None = None,
+    now: Callable[[], datetime] | None = None,
 ) -> ToolRegistry:
     """Default registry; tests inject fake search providers, a fake fetcher, cache and store.
 
     ``cache`` defaults to a 24 h DiskCache under ``data/cache`` when caching is enabled. With a
     ``store``, search results are re-ranked by source reliability and ``recall_memory`` is added.
+    With a ``cassette``, each search and fetch transport call (cache, then network) is recorded or
+    replayed; everything after it (re-ranking, focusing, wrapping) runs as usual. ``now`` fixes
+    the time ``recall_memory`` judges freshness against (default: the current time).
     """
     if cache is None and settings.cache_enabled:
         cache = DiskCache(settings.cache_dir, settings.cache_ttl_s)
     stats = {"cache_hits": 0}
 
-    def search_tool(query: str, max_results: int = settings.search_max_results) -> ToolOutput:
-        n = max(1, min(int(max_results), settings.search_max_results))
+    def transport(tool: str, args: dict[str, Any], call: Callable[[], dict[str, Any]]) -> Any:
+        """Run a cache-or-network call (through the cassette if any); count cache hits."""
+        out = cassette.tool(tool, args, call) if cassette is not None else call()
+        if out["cache_hit"]:
+            stats["cache_hits"] += 1
+        return out["value"]
+
+    def search_raw(query: str, n: int) -> dict[str, Any]:
         key = f"{' '.join(query.lower().split())}|{n}"
         results = cache.get("search", key) if cache else None
-        if results is None:
-            results = web_search(query, n, settings=settings, providers=search_providers)
-            if cache and results:
-                cache.set("search", key, results)
-        else:
-            stats["cache_hits"] += 1
+        if results is not None:
+            return {"value": results, "cache_hit": True}
+        results = web_search(query, n, settings=settings, providers=search_providers)
+        if cache and results:
+            cache.set("search", key, results)
+        return {"value": results, "cache_hit": False}
+
+    def fetch_raw(url: str) -> dict[str, Any]:
+        text = cache.get("fetch", url.strip()) if cache else None
+        if text is not None:
+            return {"value": text, "cache_hit": True}
+        text = fetcher(url) if fetcher else fetch_text(url, settings=settings)
+        if cache:
+            cache.set("fetch", url.strip(), text)
+        return {"value": text, "cache_hit": False}
+
+    def search_tool(query: str, max_results: int = settings.search_max_results) -> ToolOutput:
+        n = max(1, min(int(max_results), settings.search_max_results))
+        args = {"query": query, "max_results": n}
+        results: list[SearchResult] = transport("web_search", args, lambda: search_raw(query, n))
         if store is not None:
             results = rerank_by_source(
                 results, store.source_scores(), settings.source_rerank_weight
@@ -188,13 +217,7 @@ def build_registry(
     def fetch_tool(url: str, focus: str = "") -> ToolOutput:
         if is_personal_profile(url, settings.personal_profile_patterns):
             raise ValueError("personal profile pages are not read (roles only)")
-        text = cache.get("fetch", url.strip()) if cache else None
-        if text is None:
-            text = fetcher(url) if fetcher else fetch_text(url, settings=settings)
-            if cache:
-                cache.set("fetch", url.strip(), text)
-        else:
-            stats["cache_hits"] += 1
+        text: str = transport("fetch_page", {"url": url}, lambda: fetch_raw(url))
         cut = focus_text(text, focus, settings.fetch_max_chars)
         return ToolOutput(wrap_untrusted(cut, url), (url,), ((url, cut),))
 
@@ -227,11 +250,13 @@ def build_registry(
         ),
     ]
     if store is not None:
-        tools.append(_recall_tool(settings, store))
+        tools.append(_recall_tool(settings, store, now))
     return ToolRegistry(tools, stats)
 
 
-def _recall_tool(settings: Settings, store: MemoryStore) -> Tool:
+def _recall_tool(
+    settings: Settings, store: MemoryStore, now: Callable[[], datetime] | None = None
+) -> Tool:
     """``recall_memory(entity, topic)``: fresh stored facts about an entity, with their sources."""
 
     def recall_memory(entity: str, topic: str = "") -> ToolOutput:
@@ -242,6 +267,7 @@ def _recall_tool(settings: Settings, store: MemoryStore) -> Tool:
             settings.news_ttl_days,
             settings.memory_max_facts,
             settings.memory_max_chars,
+            now=now() if now else None,
         )
         facts = store.search_facts(key, topic, fresh)
         if not facts:

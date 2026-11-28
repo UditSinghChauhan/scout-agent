@@ -41,6 +41,8 @@ class Settings:
     gemini_api_key: str = field(default="", repr=False)
     router_max_wait_s: float = 20.0  # a longer 429 wait puts the candidate in cooldown
     synthesis_grace_s: float = 60.0  # synthesis may run this long past the wall clock
+    # Cassettes: "record" writes runs/<run_id>/cassette.jsonl; replays use `scout replay-run`.
+    cassette: str = "off"
 
     # Search.
     tavily_api_key: str = field(default="", repr=False)
@@ -282,6 +284,34 @@ ROUTES: dict[str, tuple[Candidate, ...]] = {
         Candidate("gemini", "gemini-3.8-flash"),
     ),
 }
+
+
+# --- Daily quotas (quota ledger, scout/quota.py). ---
+
+# When each provider's daily quota resets: (IANA time zone, hour of day).
+QUOTA_RESET: dict[str, tuple[str, int]] = {
+    # ai.google.dev/gemini-api/docs/rate-limits (checked 2026-11-28): "Requests per day (RPD)
+    # quotas reset at midnight Pacific time."
+    "gemini": ("America/Los_Angeles", 0),
+    # console.groq.com/docs/rate-limits (checked 2026-11-28) does not state a reset time.
+    # Assumption: midnight UTC. The x-ratelimit-*-requests headers correct the ledger anyway.
+    "groq": ("UTC", 0),
+}
+
+# Free-tier daily caps per candidate label: (requests per day, tokens per day); None = unknown.
+DAILY_CAPS: dict[str, tuple[int | None, int | None]] = {
+    # console.groq.com/docs/rate-limits (checked 2026-11-28): 30 RPM, 1K RPD, 8K TPM, 200K TPD.
+    "groq/openai/gpt-oss-120b": (1_000, 200_000),
+    "groq/openai/gpt-oss-20b": (1_000, 200_000),
+    "groq/qwen/qwen3.8-27b": (1_000, 200_000),
+    # Gemini publishes no free-tier numbers (limits are shown only in AI Studio). 20 RPD was
+    # measured on 2026-09-27; flash-lite was never measured, so it is counted but never skipped.
+    "gemini/gemini-3.8-flash": (20, None),
+    "gemini/gemini-flash-lite-latest": (None, None),
+}
+
+QUOTA_SKIP_RATIO = 0.9  # intake, plan, execute, critic: skip a model at 90% of its daily cap
+QUOTA_FINAL_RATIO = 1.0  # synthesis, verify, reflect may use the last 10% to finish the brief
 
 
 def _host(url: str) -> str:
