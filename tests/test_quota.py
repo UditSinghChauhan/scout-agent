@@ -112,6 +112,13 @@ def test_reset_keeps_the_quota_ledger(tmp_path: Path) -> None:
     assert MemoryStore(tmp_path / "scout.db").feedback() == []
 
 
+def test_reset_still_works_on_a_corrupt_database(tmp_path: Path) -> None:
+    db = tmp_path / "scout.db"
+    db.write_bytes(b"this is not a sqlite database" * 100)
+    assert str(db) in reset_memory(db)
+    assert not db.exists()
+
+
 def test_two_connections_writing_the_ledger_do_not_raise(tmp_path: Path) -> None:
     path = tmp_path / "scout.db"
     MemoryStore(path).close()

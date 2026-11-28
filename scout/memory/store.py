@@ -10,6 +10,7 @@ Schema changes after the baseline are ordered migrations tracked in ``PRAGMA use
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from collections.abc import Iterable
@@ -20,6 +21,8 @@ from urllib.parse import urlsplit
 
 from scout.schemas import Evidence, Fact, Lesson
 from scout.textutil import keywords, overlap
+
+logger = logging.getLogger(__name__)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -434,14 +437,21 @@ class MemoryStore:
 
 
 def _quota_rows(db_path: Path) -> list[tuple[Any, ...]]:
-    """The quota ledger rows of a database, or [] when it has none."""
+    """The quota ledger rows of a database, or [] when it has none or cannot be read.
+
+    Best effort: reset is the way out of a broken database, so it must never fail here.
+    """
     if not db_path.exists():
         return []
-    store = MemoryStore(db_path)
     try:
-        return [tuple(r) for r in store.conn.execute("SELECT * FROM quota_usage")]
-    finally:
-        store.close()
+        conn = sqlite3.connect(str(db_path))
+        try:
+            return [tuple(r) for r in conn.execute("SELECT * FROM quota_usage")]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        logger.warning("Could not read the quota ledger from %s; it is reset too", db_path)
+        return []
 
 
 def reset_memory(db_path: Path, cache_dir: Path | None = None) -> list[str]:
