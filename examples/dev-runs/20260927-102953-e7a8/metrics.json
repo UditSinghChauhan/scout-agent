@@ -1,0 +1,45 @@
+{
+  "run_id": "20260927-102953-e7a8",
+  "tool_calls": 6,
+  "llm_calls": 22,
+  "prompt_tokens": 23922,
+  "completion_tokens": 5801,
+  "latency_s": 56.4,
+  "citation_coverage": 100.0,
+  "unsupported_claims": 0,
+  "flagged_numeric_claims": 3,
+  "revised_claims": 3,
+  "facts_reused": 0,
+  "memory_steps": 0,
+  "cache_hits": 0,
+  "lessons_injected": 2,
+  "budget_exhausted": true,
+  "provider_switches": 6,
+  "tokens_by_model": {
+    "groq/qwen/qwen3.8-27b": 10985,
+    "groq/openai/gpt-oss-120b": 3149,
+    "groq/openai/gpt-oss-20b": 2716,
+    "gemini/gemini-flash-lite-latest": 12873
+  },
+  "calls_by_model": {
+    "groq/qwen/qwen3.8-27b": 7,
+    "groq/openai/gpt-oss-120b": 3,
+    "groq/openai/gpt-oss-20b": 2,
+    "gemini/gemini-flash-lite-latest": 10
+  },
+  "critique_verdicts": {
+    "complete": 1,
+    "retry": 2
+  },
+  "retries": 1,
+  "replans": 0,
+  "total_tokens": 29723,
+  "claims": 11,
+  "cited_claims": 11,
+  "evidence_items": 6,
+  "budget_reason": "tool calls (6)",
+  "injected_lessons": [
+    8,
+    7
+  ]
+}

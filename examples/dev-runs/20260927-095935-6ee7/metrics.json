@@ -1,0 +1,40 @@
+{
+  "run_id": "20260927-095935-6ee7",
+  "tool_calls": 11,
+  "llm_calls": 27,
+  "prompt_tokens": 30849,
+  "completion_tokens": 7341,
+  "latency_s": 122.0,
+  "citation_coverage": 100.0,
+  "unsupported_claims": 0,
+  "flagged_numeric_claims": 2,
+  "revised_claims": 2,
+  "facts_reused": 0,
+  "memory_steps": 0,
+  "cache_hits": 0,
+  "lessons_injected": 0,
+  "budget_exhausted": false,
+  "provider_switches": 7,
+  "tokens_by_model": {
+    "groq/openai/gpt-oss-20b": 6782,
+    "groq/qwen/qwen3.8-27b": 12908,
+    "gemini/gemini-flash-lite-latest": 18500
+  },
+  "calls_by_model": {
+    "groq/openai/gpt-oss-20b": 5,
+    "groq/qwen/qwen3.8-27b": 10,
+    "gemini/gemini-flash-lite-latest": 12
+  },
+  "critique_verdicts": {
+    "complete": 4,
+    "unknown": 1
+  },
+  "retries": 0,
+  "replans": 0,
+  "total_tokens": 38190,
+  "claims": 13,
+  "cited_claims": 13,
+  "evidence_items": 16,
+  "budget_reason": null,
+  "injected_lessons": []
+}

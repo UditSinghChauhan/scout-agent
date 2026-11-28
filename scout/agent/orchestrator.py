@@ -38,6 +38,7 @@ from scout.config import Settings, git_commit
 from scout.events import Event, EventType
 from scout.llm import LLM, DeadlineExceededError, LLMValidationError
 from scout.memory.store import MemoryStore, domain_of, normalize_entity, now_utc
+from scout.metrics import derive_metrics
 from scout.playbooks import Playbook, get_playbook
 from scout.safety import is_meta_unknown, scrub_brief, violates_contact_policy
 from scout.schemas import (
@@ -121,14 +122,17 @@ class Orchestrator:
         self.budget = Budget(settings, self.llm, clock=self.clock)
         self._started = self.clock()
         self._switches = 0
+        self._trace: list[Event] = []  # events this orchestrator created, for derived metrics
         # A4: backoff waits never overshoot the wall clock.
         self.llm.deadline = self._started + settings.max_wall_clock_s
 
     # --- events -----------------------------------------------------------------------------
 
     def _event(self, stage: str, type_: EventType, payload: dict[str, Any] | None = None) -> Event:
-        """Create an event for this run."""
-        return Event(run_id=self.run_id, stage=stage, type=type_, payload=payload or {})
+        """Create an event for this run (and remember it for the derived metrics)."""
+        event = Event(run_id=self.run_id, stage=stage, type=type_, payload=payload or {})
+        self._trace.append(event)
+        return event
 
     def _notices(self, stage: str) -> Iterator[Event]:
         """Turn pending LLM notices (calls, provider switches) into events."""
@@ -611,13 +615,15 @@ class Orchestrator:
         calls_by_model = Counter(
             f"{c.provider}/{c.model}" if c.provider else c.model for c in usage.calls
         )
+        latency_s = round(self.clock() - self._started, 1)
         return RunMetrics(
+            **derive_metrics(self._trace, latency_s, waits_recorded=True),
             run_id=self.run_id,
             tool_calls=self.budget.tool_calls,
             llm_calls=usage.llm_calls,
             prompt_tokens=usage.prompt_tokens,
             completion_tokens=usage.completion_tokens,
-            latency_s=round(self.clock() - self._started, 1),
+            latency_s=latency_s,
             citation_coverage=round(100.0 * cited / total, 1) if total else 0.0,
             unsupported_claims=state.unsupported,
             flagged_numeric_claims=len(state.flagged_numeric),

@@ -42,6 +42,11 @@ def apply_feedback(
     return sec["title"], domains, lesson_ids
 
 
+def _known(value: Any) -> str:
+    """A derived metric, or n/a for runs stored before it was recorded."""
+    return "n/a" if value is None else str(value)
+
+
 def _runs_table(store: MemoryStore) -> Table:
     """One row per run with the learning-relevant metrics."""
     table = Table(title="Runs")
@@ -55,6 +60,10 @@ def _runs_table(store: MemoryStore) -> Table:
         "LLM",
         "tokens",
         "seconds",
+        "wait s",
+        "active s",
+        "pre-verify %",
+        "flagged",
         "coverage %",
     ):
         table.add_column(
@@ -62,6 +71,8 @@ def _runs_table(store: MemoryStore) -> Table:
         )
     for r in store.runs():
         m = r["metrics"]
+        keys = ("wait_s", "active_s", "coverage_pre_verify", "claims_flagged")
+        derived = [_known(m.get(key)) for key in keys]
         table.add_row(
             r["id"],
             r["purpose_type"],
@@ -72,6 +83,7 @@ def _runs_table(store: MemoryStore) -> Table:
             str(m.get("llm_calls", 0)),
             str(m.get("total_tokens", 0)),
             str(m.get("latency_s", 0)),
+            *derived,
             str(m.get("citation_coverage", 0)),
         )
     if not table.rows:

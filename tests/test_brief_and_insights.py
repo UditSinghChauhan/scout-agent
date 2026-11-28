@@ -273,8 +273,11 @@ def test_app_insights_defaults_to_recorded_runs(
     assert not at.exception
     assert at.radio(key="insights-source").value.startswith("Recorded runs")
     runs_table = next(df.value for df in at.dataframe if "tool calls" in df.value.columns)
-    expected = len([d for d in (REPO / "examples").iterdir() if d.is_dir()])
-    assert len(runs_table) == expected and "Sales prospect" in set(runs_table["purpose"])
+    showcase = [d for d in (REPO / "examples").iterdir() if (d / "trace.jsonl").is_file()]
+    dev_runs = [d for d in (REPO / "examples" / "dev-runs").iterdir() if d.is_dir()]
+    assert len(runs_table) == len(showcase) + len(dev_runs)  # dev runs join the runs table
+    assert "Sales prospect" in set(runs_table["purpose"])
+    assert {"pre-verify coverage %", "wait s", "active s", "flagged"} <= set(runs_table.columns)
     assert any("unstop.com" in t.value.to_string() for t in at.table)  # sources from traces
     plan_md = " ".join(m.value for m in at.markdown)
     assert "🧠 _from memory_" in plan_md  # compare plans rendered
