@@ -14,6 +14,7 @@ from typing import Any
 
 from scout.events import Event
 from scout.memory.store import domain_of, score
+from scout.metrics import WAIT_MARKER, derive_metrics
 from scout.ui.runs import SavedRun, list_runs, load_events
 
 
@@ -61,6 +62,8 @@ def _load(run: SavedRun) -> RecordedRun:
             steps.append({**p["added_step"], "is_followup": True})
         elif event.type == "run_finished":
             metrics = dict(p.get("metrics") or {})
+    latency = float(metrics.get("latency_s") or 0.0)
+    metrics |= derive_metrics(events, latency, WAIT_MARKER in metrics)
     return RecordedRun(
         id=run.run_id,
         goal=run.goal,
@@ -77,6 +80,18 @@ def _load(run: SavedRun) -> RecordedRun:
 def recorded_runs(runs_dir: Path, examples_dir: Path | None) -> list[RecordedRun]:
     """Finished recorded runs (runs/ + examples/), oldest first."""
     return [_load(r) for r in reversed(list_runs(runs_dir, examples_dir))]
+
+
+def recorded_dev_runs(dev_runs_dir: Path | None, exclude: set[str]) -> list[RecordedRun]:
+    """Finished committed dev runs (examples/dev-runs/), oldest first, minus ``exclude`` ids.
+
+    They feed the runs table and run comparison only: the replay picker, lessons and source
+    scores stay built from the curated examples and local runs.
+    """
+    if dev_runs_dir is None:
+        return []
+    runs = reversed(list_runs(dev_runs_dir, None))
+    return [_load(r) for r in runs if r.run_id not in exclude]
 
 
 def recorded_lessons(runs: list[RecordedRun]) -> list[dict[str, Any]]:

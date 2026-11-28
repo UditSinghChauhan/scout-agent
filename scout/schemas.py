@@ -236,6 +236,15 @@ class RunMetrics(BaseModel):
     critique_verdicts: dict[str, int] = Field(default_factory=dict)
     retries: int = 0
     replans: int = 0
+    # Derived from the trace (scout/metrics.py); defaults keep older metrics.json files loading.
+    coverage_pre_verify: float | None = Field(
+        default=None, description="Percent of claims cited before verification; None if no claims."
+    )
+    claims_flagged: int = Field(default=0, description="Claims the verifier flagged.")
+    wait_s: float | None = Field(
+        default=None, description="Rate-limit waits; None when the run predates wait recording."
+    )
+    active_s: float | None = Field(default=None, description="latency_s minus wait_s.")
 
     @property
     def total_tokens(self) -> int:

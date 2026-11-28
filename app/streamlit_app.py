@@ -36,6 +36,7 @@ from scout.memory.store import MemoryStore, reset_memory, score  # noqa: E402
 from scout.playbooks import purpose_label  # noqa: E402
 from scout.ui.recorded import (  # noqa: E402
     RecordedRun,
+    recorded_dev_runs,
     recorded_lessons,
     recorded_runs,
     recorded_sources,
@@ -462,6 +463,10 @@ def runs_frame(runs: list[dict[str, Any]]) -> pd.DataFrame:
                 "LLM calls": m.get("llm_calls", 0),
                 "tokens": m.get("total_tokens", 0),
                 "seconds": m.get("latency_s", 0),
+                "wait s": m.get("wait_s"),
+                "active s": m.get("active_s"),
+                "pre-verify coverage %": m.get("coverage_pre_verify"),
+                "flagged": m.get("claims_flagged"),
                 "coverage %": m.get("citation_coverage", 0),
             }
         )
@@ -473,12 +478,17 @@ COMPARE_KEYS = (
     ("LLM calls", "llm_calls"),
     ("tokens", "total_tokens"),
     ("seconds", "latency_s"),
+    ("wait s", "wait_s"),
+    ("active s", "active_s"),
     ("memory steps", "memory_steps"),
     ("facts reused", "facts_reused"),
     ("cache hits", "cache_hits"),
+    ("pre-verify coverage %", "coverage_pre_verify"),
+    ("flagged claims", "claims_flagged"),
     ("citation coverage %", "citation_coverage"),
     ("provider switches", "provider_switches"),
 )
+UNKNOWN_WHEN_MISSING = {"wait_s", "active_s", "coverage_pre_verify", "claims_flagged"}
 
 
 def run_option(r: dict[str, Any]) -> str:
@@ -499,10 +509,11 @@ def compare_runs(runs: list[dict[str, Any]]) -> None:
     b = labels[right.selectbox("Run B", names, index=len(names) - 1, key="cmp-b")]
     rows = []
     for label, key in COMPARE_KEYS:
-        va, vb = a["metrics"].get(key, 0) or 0, b["metrics"].get(key, 0) or 0
-        rows.append(
-            {"metric": label, "Run A": va, "Run B": vb, "change (B − A)": round(vb - va, 1)}
-        )
+        va, vb = a["metrics"].get(key), b["metrics"].get(key)
+        if key not in UNKNOWN_WHEN_MISSING:  # unknown derived values stay empty, not 0
+            va, vb = va or 0, vb or 0
+        change = round(vb - va, 1) if va is not None and vb is not None else None
+        rows.append({"metric": label, "Run A": va, "Run B": vb, "change (B − A)": change})
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
 
@@ -580,6 +591,7 @@ INSIGHT_SOURCES = ("Recorded runs (runs/ + examples/)", "Memory database")
 def insights_tab(cfg: Settings) -> None:
     """Runs, charts, lessons, sources, run comparison and plan comparison."""
     recorded = recorded_runs(cfg.runs_dir, cfg.examples_dir)
+    dev = recorded_dev_runs(cfg.dev_runs_dir, exclude={r.id for r in recorded})
     store = open_store(cfg)
     try:
         db_runs = store.runs()
@@ -591,7 +603,8 @@ def insights_tab(cfg: Settings) -> None:
             runs, sources = db_runs, store.sources()
             lessons = store_lessons(store)
         else:
-            runs = [r.as_row() for r in recorded]
+            # Dev runs join the runs table and comparison; lessons and sources stay curated.
+            runs = [r.as_row() for r in sorted(recorded + dev, key=lambda r: r.started_at)]
             sources = recorded_sources(recorded)
             lessons = [
                 {k: r[k] for k in ("purpose", "lesson", "votes", "score", "uses", "learned in")}

@@ -17,7 +17,7 @@ from rich.table import Table
 
 from scout.agent.orchestrator import Orchestrator
 from scout.config import load_settings
-from scout.eval import load_tasks, write_results
+from scout.eval import collect, load_tasks, render, write_results
 from scout.events import Event, RunRecorder, load_trace
 from scout.insights import apply_feedback, insights_tables
 from scout.memory.store import MemoryStore, reset_memory
@@ -131,6 +131,21 @@ def _render_finish(event: Event) -> None:
         f"unsupported={m.get('unsupported_claims')} memory_steps={m.get('memory_steps')} "
         f"facts_reused={m.get('facts_reused')} cache_hits={m.get('cache_hits')}"
     )
+    console.print(derived_line(m))
+
+
+def _na(value: Any, suffix: str = "") -> str:
+    """A metric value, or n/a when it is unknown."""
+    return "n/a" if value is None else f"{value}{suffix}"
+
+
+def derived_line(m: dict[str, Any]) -> str:
+    """What happened before verification, and how much of the run was waiting."""
+    return (
+        f"pre_verify_coverage={_na(m.get('coverage_pre_verify'), '%')} "
+        f"claims_flagged={_na(m.get('claims_flagged'))} "
+        f"wait_s={_na(m.get('wait_s'))} active_s={_na(m.get('active_s'))}"
+    )
 
 
 @app.command()
@@ -227,14 +242,20 @@ def reset(
 @app.command("eval")
 def eval_cmd(
     from_runs: Annotated[
-        bool, typer.Option("--from-runs", help="Score recorded runs in runs/ and examples/.")
+        bool,
+        typer.Option("--from-runs", help="Score committed runs in examples/ (and dev-runs/)."),
     ] = False,
     live: Annotated[
         Path | None, typer.Option("--live", help="Run the tasks in this YAML first (real quota).")
     ] = None,
-    out: Annotated[Path, typer.Option(help="Results file.")] = Path("evals/results.md"),
+    out: Annotated[
+        Path | None, typer.Option(help="Write the results to this file instead of stdout.")
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Allow --out to replace an existing file.")
+    ] = False,
 ) -> None:
-    """Write evals/results.md from recorded runs, or run a task set live and score it."""
+    """Print eval results for recorded runs (examples/ and examples/dev-runs/), or run live."""
     settings = load_settings()
     if live is None and not from_runs:
         raise typer.BadParameter("use --from-runs or --live <tasks.yaml>")
@@ -249,8 +270,16 @@ def eval_cmd(
                 render_event(event)
         dirs = [live_dir, settings.examples_dir]
     else:
-        dirs = [settings.examples_dir, settings.runs_dir]
-    rows = write_results(dirs, out)
+        dirs = [settings.examples_dir, settings.dev_runs_dir]
+    rows = collect(dirs)
+    if out is None:
+        sys.stdout.write(render(rows))  # plain text: Rich would wrap and interpret markup
+        return
+    try:
+        write_results(rows, out, force=force)
+    except FileExistsError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1) from exc
     console.print(f"Scored {len(rows)} runs -> {out}")
 
 

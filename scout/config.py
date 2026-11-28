@@ -123,6 +123,11 @@ class Settings:
         """Disk cache for search and fetch results."""
         return self.data_dir / "cache"
 
+    @property
+    def dev_runs_dir(self) -> Path:
+        """Committed development runs: scored by evals and shown in Insights, not replayed."""
+        return self.examples_dir / "dev-runs"
+
     def with_overrides(self, **overrides: Any) -> Settings:
         """Return a copy with the given fields replaced (e.g. per-run budget overrides)."""
         return replace(self, **overrides)
