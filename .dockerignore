@@ -1,0 +1,33 @@
+# Secrets: never in the build context
+.env
+.env.*
+!.env.example
+
+# Local data, runs, cassettes and memory snapshots
+data/
+runs/
+dev-runs-local/
+**/cassette.jsonl
+**/memory.db
+
+# Tooling and caches
+.git/
+.github/
+.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Not needed in the image
+docs/
+tests/
+scripts/
+evals/
+app/

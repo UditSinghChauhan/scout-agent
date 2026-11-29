@@ -41,6 +41,12 @@ scout ui                    # then open http://localhost:8501
 
 Installed outside a clone (`pip install .`), Scout keeps `data/`, `runs/`, `examples/` and `.env` in the current directory. `requirements.txt` is the exact, tested set used by the Streamlit Cloud deploy.
 
+Or with Docker (the UI in replay mode, as a non-root user; add `--env-file .env` for live runs):
+
+```bash
+docker build -t scout . && docker run --rm -p 8501:8501 scout
+```
+
 **No API key is needed to replay the example runs**: pick any `example · …` run in the sidebar. Live runs need a Groq and/or Gemini key in `.env` (free tiers work). From the terminal: `python -m scout run "Prep me for an SDE intern interview at Zoho."`.
 
 **Spend each free token once.** `python -m scout run --record "…"` also saves every LLM, search and fetch call to `runs/<run_id>/cassette.jsonl`; `python -m scout replay-run runs/<run_id>` re-executes the agent from it with no network or quota and checks the brief is reproduced byte for byte. `python -m scout quota` shows today's requests and tokens per model; live runs skip a model at 90% of its free daily cap and stop with budget reason `quota` when every model is there. Cassettes stay local (gitignored): they contain the fetched page text.
@@ -275,4 +281,5 @@ Conventions: prompts live in `scout/prompts/*.md`, every setting and budget in `
 - Live demo: [scout-agent on Streamlit](https://scout-agent-bcqfwi4o8mgdxqc3ydjrex.streamlit.app/)
 - Deck (12 slides): [docs/Scout_deck.pdf](docs/Scout_deck.pdf) · [docs/Scout_deck.pptx](docs/Scout_deck.pptx)
 - Specification: [docs/SPEC.md](docs/SPEC.md) · Architecture: [docs/architecture.md](docs/architecture.md)
+- Security and threat model: [SECURITY.md](SECURITY.md) · Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) · Changes: [CHANGELOG.md](CHANGELOG.md)
 - License: [MIT](LICENSE)
