@@ -18,6 +18,13 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
+# Allowed values of each ablation switch; the first one is the default (Scout as shipped).
+ABLATION_CHOICES: dict[str, tuple[str, ...]] = {
+    "playbook": ("purpose", "generic"),
+    "critic": ("on", "off"),
+    "lessons": ("on", "off"),
+}
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -100,10 +107,33 @@ class Settings:
     reflector_max_lessons: int = 3
     reflector_max_words: int = 25
 
+    # Ablation switches (eval suite). The defaults are Scout as shipped.
+    # playbook "generic": intake still classifies the purpose, but every stage gets the general
+    # playbook (planner hints, critic purpose, brief sections, no score).
+    playbook: str = "purpose"
+    critic: str = "on"  # "off": no critic call; every executed step counts as complete
+    lessons: str = "on"  # "off": no lessons recalled into the planner, no reflector call
+
     # Paths.
     data_dir: Path = REPO_ROOT / "data"
     runs_dir: Path = REPO_ROOT / "runs"
     examples_dir: Path = REPO_ROOT / "examples"  # committed real runs, replayable with no key
+
+    def __post_init__(self) -> None:
+        """Normalise and validate the ablation switches (a typo must fail, not mean "off")."""
+        for name, allowed in ABLATION_CHOICES.items():
+            value = str(getattr(self, name)).strip().lower()
+            if value not in allowed:
+                raise ValueError(
+                    f"Invalid value for {env_name(name)}: {getattr(self, name)!r} "
+                    f"(expected one of {', '.join(allowed)})"
+                )
+            object.__setattr__(self, name, value)
+
+    @property
+    def ablations(self) -> dict[str, str]:
+        """The ablation switches of this configuration."""
+        return {name: getattr(self, name) for name in ABLATION_CHOICES}
 
     @property
     def fast_model(self) -> str:

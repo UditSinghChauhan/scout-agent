@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Annotated, Any
 
+import click
 import typer
 from rich.console import Console
 from rich.markdown import Markdown
@@ -23,7 +24,7 @@ from rich.table import Table
 
 from scout.agent.orchestrator import Orchestrator
 from scout.cassette import CASSETTE_FILE, CassetteError, CassetteMissError, cassette_mode
-from scout.config import QUOTA_SKIP_RATIO, ROUTES, load_settings
+from scout.config import ABLATION_CHOICES, QUOTA_SKIP_RATIO, ROUTES, load_settings
 from scout.eval import collect, load_tasks, render, write_results
 from scout.events import Event, RunRecorder, load_trace
 from scout.insights import apply_feedback, insights_tables
@@ -168,6 +169,27 @@ def run(
         bool,
         typer.Option("--record", help="Record a cassette for `scout replay-run` (local only)."),
     ] = False,
+    playbook: Annotated[
+        str | None,
+        typer.Option(
+            click_type=click.Choice(ABLATION_CHOICES["playbook"]),
+            help="Ablation: 'generic' gives every stage the general playbook.",
+        ),
+    ] = None,
+    critic: Annotated[
+        str | None,
+        typer.Option(
+            click_type=click.Choice(ABLATION_CHOICES["critic"]),
+            help="Ablation: 'off' skips the critic.",
+        ),
+    ] = None,
+    lessons: Annotated[
+        str | None,
+        typer.Option(
+            click_type=click.Choice(ABLATION_CHOICES["lessons"]),
+            help="Ablation: 'off' neither recalls nor learns lessons.",
+        ),
+    ] = None,
 ) -> None:
     """Research a company for a purpose and write a cited brief to runs/<run_id>/."""
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
@@ -179,7 +201,10 @@ def run(
     if mode == "replay":
         console.print("[red]SCOUT_CASSETTE=replay: use `scout replay-run <run_dir>` instead.[/]")
         raise typer.Exit(1)
-    overrides: dict[str, int] = {}
+    overrides: dict[str, int | str] = {}
+    for name, value in (("playbook", playbook), ("critic", critic), ("lessons", lessons)):
+        if value is not None:
+            overrides[name] = value
     if max_tool_calls is not None:
         overrides["max_tool_calls"] = max_tool_calls
     if max_llm_calls is not None:
