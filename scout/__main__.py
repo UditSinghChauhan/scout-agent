@@ -31,6 +31,7 @@ from scout.insights import apply_feedback, insights_tables
 from scout.memory.store import MemoryStore, reset_memory
 from scout.quota import QuotaLedger
 from scout.session import recording_orchestrator, replay_orchestrator, report_diff
+from scout.suite import SuiteError, SuiteOutcome, SuiteRunner, load_suite
 from scout.ui.viewmodel import wait_line
 
 app = typer.Typer(add_completion=False, help="Scout: purpose-aware company research agent.")
@@ -366,8 +367,13 @@ def reset(
     console.print(f"Removed: {', '.join(removed) or 'nothing (already clean)'}")
 
 
-@app.command("eval")
+eval_app = typer.Typer(help="Score recorded runs, or run the eval suite.")
+app.add_typer(eval_app, name="eval")
+
+
+@eval_app.callback(invoke_without_command=True)
 def eval_cmd(
+    ctx: typer.Context,
     from_runs: Annotated[
         bool,
         typer.Option("--from-runs", help="Score committed runs in examples/ (and dev-runs/)."),
@@ -383,6 +389,8 @@ def eval_cmd(
     ] = False,
 ) -> None:
     """Print eval results for recorded runs (examples/ and examples/dev-runs/), or run live."""
+    if ctx.invoked_subcommand is not None:
+        return  # `scout eval suite ...`: the subcommand does the work
     settings = load_settings()
     if live is None and not from_runs:
         raise typer.BadParameter("use --from-runs or --live <tasks.yaml>")
@@ -408,6 +416,57 @@ def eval_cmd(
         console.print(f"[red]{exc}[/]")
         raise typer.Exit(1) from exc
     console.print(f"Scored {len(rows)} runs -> {out}")
+
+
+@eval_app.command("suite")
+def eval_suite(
+    suite_file: Annotated[Path, typer.Argument(help="Suite YAML, e.g. evals/suite.yaml.")],
+    only: Annotated[str | None, typer.Option(help="Run only this config's runs.")] = None,
+    frozen_cache: Annotated[
+        bool,
+        typer.Option(
+            "--frozen-cache",
+            help="One search/fetch cache for the suite's whole life: every config sees the "
+            "same web content.",
+        ),
+    ] = False,
+) -> None:
+    """Run the eval suite with real quota, resuming where it stopped (finished runs are skipped).
+
+    Before each run a pre-flight check estimates its cost; when today's quota cannot cover it the
+    suite stops and says when the quota resets.
+    """
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    settings = load_settings()
+    try:
+        spec = load_suite(suite_file)
+        runner = SuiteRunner(
+            spec,
+            settings,
+            frozen_cache=frozen_cache,
+            only=only,
+            listener=_print_wait,
+            notify=lambda message: console.print(f"[dim]{message}[/]"),
+        )
+        outcome = runner.run()
+    except SuiteError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1) from exc
+    _print_outcome(outcome, runner.paths.results)
+
+
+def _print_outcome(outcome: SuiteOutcome, results: Path) -> None:
+    """Summarise a suite invocation: progress, and why and until when it paused."""
+    ran = len(outcome.ran)
+    console.print(f"[bold]{outcome.done}/{outcome.total} runs done[/] ({ran} this time)")
+    if outcome.skipped:
+        console.print(f"[yellow]Skipped (cold run missing):[/] {', '.join(outcome.skipped)}")
+    if outcome.paused:
+        console.print(f"[yellow]Paused:[/] {outcome.paused}")
+        for provider, at in outcome.resets.items():
+            console.print(f"  {provider} quota resets {at.astimezone():%Y-%m-%d %H:%M %Z}")
+        console.print("Re-run the same command after the reset to continue.")
+    console.print(f"[dim]Results: {results}[/]")
 
 
 @app.command()

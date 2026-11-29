@@ -344,6 +344,23 @@ QUOTA_SKIP_RATIO = 0.9  # intake, plan, execute, critic: skip a model at 90% of 
 QUOTA_FINAL_RATIO = 1.0  # synthesis, verify, reflect may use the last 10% to finish the brief
 
 
+# --- Eval suite (scout/suite.py). ---
+
+# Pre-flight estimate when no past run exists: (LLM requests, tokens) per run, the medians of the
+# 11 committed runs in examples/ and examples/dev-runs/ at 3616262 (30 calls, 38,190 tokens).
+DEFAULT_RUN_COST = (30, 38_190)
+
+# Key-shaped strings the privacy gate refuses to commit (kind -> regex). Bare prefixes would
+# match ordinary words ("risk-", "task-"), so each pattern needs a key-length run of characters.
+SECRET_PATTERNS: dict[str, str] = {
+    "Groq API key": r"gsk_[A-Za-z0-9]{20,}",
+    "Google API key": r"AIza[0-9A-Za-z_-]{30,}",
+    "Google API key (new format)": r"(?<![A-Za-z0-9])AQ\.[A-Za-z0-9_-]{30,}",
+    "Tavily API key": r"tvly-[A-Za-z0-9_-]{16,}",
+    "secret key": r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}",
+}
+
+
 def route_labels() -> list[str]:
     """Every candidate label in ROUTES, in first-seen order (e.g. ``groq/openai/gpt-oss-120b``)."""
     return list(dict.fromkeys(c.label for tier in ROUTES.values() for c in tier))

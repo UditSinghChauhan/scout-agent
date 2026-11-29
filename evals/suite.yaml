@@ -1,0 +1,48 @@
+# Ablation eval suite: 42 runs on free-tier quota. Spends real LLM and search quota; start it
+# manually and re-run the same command to resume (finished runs are skipped):
+#   python -m scout eval suite evals/suite.yaml --frozen-cache
+#   python -m scout eval report examples/evals/ablation-v1
+# Changing anything below (or the temperature or budgets in .env) after the first run needs a new
+# `id`: a resumed suite never mixes definitions.
+id: ablation-v1
+repeats: 3
+
+# Router candidates for every generation call of the suite (both tiers). Qwen is left out so it
+# stays free to judge the briefs in the scoring PR.
+generation_models:
+  - groq/openai/gpt-oss-120b
+  - groq/openai/gpt-oss-20b
+  - gemini/gemini-flash-lite-latest
+  - gemini/gemini-3.8-flash
+
+# The tasks of evals/tasks.yaml, one per purpose.
+tasks:
+  - id: sales-zoho
+    purpose: sales_prospect
+    goal: "We sell a campus hiring-challenge platform. Research Zoho as a prospect and tell us how to pitch."
+  - id: competitor-unstop
+    purpose: competitor
+    goal: "We run a hiring-challenge platform. Analyse Unstop as a competitor, including their pricing."
+  - id: interview-freshworks
+    purpose: interview_prep
+    goal: "Prep me for an SDE intern interview at Freshworks."
+
+# Paired design, scheduled repeat by repeat: each cold purpose_aware run (fresh memory) is
+# followed at once by its two warm runs, which start from copies of its finished memory database.
+# Then generic and no_critic run standalone on fresh memory.
+#   purpose_aware 9 + warm_purpose_aware 9 + warm_no_lessons 9 + generic 9 + no_critic 6 = 42
+configs:
+  purpose_aware:
+    memory: fresh
+  warm_purpose_aware:
+    memory: {warm_from: purpose_aware}
+  warm_no_lessons:
+    memory: {warm_from: purpose_aware}
+    ablations: {lessons: "off"}
+  generic:
+    memory: fresh
+    ablations: {playbook: generic}
+  no_critic:
+    memory: fresh
+    ablations: {critic: "off"}
+    repeats: 2
