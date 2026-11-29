@@ -207,11 +207,8 @@ def test_purpose_labels() -> None:
 
 
 def test_metric_formatting() -> None:
-    import importlib.util
+    from scout.ui import streamlit_app as app  # main() only runs under __main__
 
-    spec = importlib.util.spec_from_file_location("app_mod", REPO / "app" / "streamlit_app.py")
-    app = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(app)  # main() only runs under __main__
     assert app.fmt_metric("Tokens", 29723) == "29,723"
     assert app.fmt_metric("Seconds", 56.4) == "56.4 s"
     assert app.fmt_metric("Citation coverage", 100.0) == "100%"
@@ -243,13 +240,10 @@ def test_insights_from_traces(tmp_path: Path) -> None:
 
 
 def test_compare_plans_marks_memory_and_replan(tmp_path: Path) -> None:
-    import importlib.util
+    from scout.ui import streamlit_app as app
 
     shutil.copytree(FIXTURES / "runs" / DEMO_ID, tmp_path / DEMO_ID)
     [run] = recorded_runs(tmp_path, None)
-    spec = importlib.util.spec_from_file_location("app_mod", REPO / "app" / "streamlit_app.py")
-    app = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(app)
     md = app.plan_markdown(run)
     assert md.startswith("**Interview prep** · Zoho")
     assert "1. Company in 60 seconds? 🧠 _from memory_" in md

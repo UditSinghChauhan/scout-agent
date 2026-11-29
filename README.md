@@ -32,10 +32,12 @@ Needs Python 3.11 or newer (`python3 --version`). If your `python3` is older, us
 ```bash
 git clone https://github.com/UditSinghChauhan/scout-agent.git && cd scout-agent
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -e .            # installs the `scout` command (`python -m scout` works too)
 cp .env.example .env        # optional: add keys for live runs (see the file)
-python -m scout ui          # then open http://localhost:8501
+scout ui                    # then open http://localhost:8501
 ```
+
+Installed outside a clone (`pip install .`), Scout keeps `data/`, `runs/`, `examples/` and `.env` in the current directory. `requirements.txt` is the exact, tested set used by the Streamlit Cloud deploy.
 
 **No API key is needed to replay the example runs**: pick any `example · …` run in the sidebar. Live runs need a Groq and/or Gemini key in `.env` (free tiers work). From the terminal: `python -m scout run "Prep me for an SDE intern interview at Zoho."`.
 
@@ -87,7 +89,7 @@ Reflect --> [*]
 | Tools | [`scout/tools/`](scout/tools/) | `web_search` (Tavily → DuckDuckGo), `fetch_page` (SSRF-guarded), `recall_memory` |
 | Memory | [`scout/memory/store.py`](scout/memory/store.py) | SQLite: runs, facts, sources, lessons, feedback |
 | LLM + router | [`scout/llm.py`](scout/llm.py), [`scout/router.py`](scout/router.py) | JSON-validated calls, repair, backoff, provider failover |
-| UI | [`app/streamlit_app.py`](app/streamlit_app.py), [`scout/ui/`](scout/ui/) | Live runs, replays, insights |
+| UI | [`scout/ui/`](scout/ui/) (Streamlit Cloud entry: [`app/streamlit_app.py`](app/streamlit_app.py)) | Live runs, replays, insights |
 
 Prompts live in [`scout/prompts/`](scout/prompts/); all settings and budgets in [`scout/config.py`](scout/config.py). More detail: [docs/architecture.md](docs/architecture.md).
 

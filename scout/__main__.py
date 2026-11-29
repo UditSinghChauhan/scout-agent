@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -657,9 +658,15 @@ def ui(
     port: Annotated[int, typer.Option(help="Port for the Streamlit server.")] = 8501,
 ) -> None:
     """Launch the Streamlit UI (live runs, replays, insights)."""
-    app_path = Path(__file__).resolve().parent.parent / "app" / "streamlit_app.py"
+    package_dir = Path(__file__).resolve().parent
+    app_path = package_dir / "ui" / "streamlit_app.py"
+    # Streamlit only puts the script's directory on sys.path; `scout` must import from a checkout.
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(
+        p for p in (str(package_dir.parent), env.get("PYTHONPATH", "")) if p
+    )
     cmd = [sys.executable, "-m", "streamlit", "run", str(app_path), "--server.port", str(port)]
-    raise typer.Exit(subprocess.call(cmd))
+    raise typer.Exit(subprocess.call(cmd, env=env))
 
 
 if __name__ == "__main__":
