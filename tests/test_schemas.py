@@ -7,8 +7,20 @@ from scout import schemas
 from scout.schemas import Action, Brief, Claim, Critique, RunMetrics, Section, Task
 
 ALL_MODELS = [
-    "Task", "MemoryContext", "Step", "ResearchPlan", "Action", "Observation", "Evidence",
-    "StepResult", "Critique", "Claim", "Section", "Brief", "Lesson", "RunMetrics",
+    "Task",
+    "MemoryContext",
+    "Step",
+    "ResearchPlan",
+    "Action",
+    "Observation",
+    "Evidence",
+    "StepResult",
+    "Critique",
+    "Claim",
+    "Section",
+    "Brief",
+    "Lesson",
+    "RunMetrics",
 ]
 
 
@@ -43,14 +55,21 @@ def test_action_tool_and_finish_parse_from_json() -> None:
     )
     assert finish.findings[0].confidence == 0.9
     with pytest.raises(ValidationError):
-        Action.model_validate({"thought": "t", "type": "finish", "findings": [
-            {"claim": "c", "source_url": "u", "confidence": 2}
-        ]})
+        Action.model_validate(
+            {
+                "thought": "t",
+                "type": "finish",
+                "findings": [{"claim": "c", "source_url": "u", "confidence": 2}],
+            }
+        )
 
 
 def test_critique_verdicts() -> None:
-    c = Critique(verdict="retry", new_approach="try the careers page",
-                 source_ratings={"https://a.com": "useful"})
+    c = Critique(
+        verdict="retry",
+        new_approach="try the careers page",
+        source_ratings={"https://a.com": "useful"},
+    )
     assert c.verdict == "retry"
     with pytest.raises(ValidationError):
         Critique(verdict="maybe")

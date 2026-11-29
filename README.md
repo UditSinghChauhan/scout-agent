@@ -2,7 +2,9 @@
 
 **A purpose-aware company intelligence agent: give it a company and a reason, and it plans research around that reason, cites every claim, checks its own work, and gets faster with every run.**
 
-[![CI](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml) ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB) ![Offline tests](https://img.shields.io/badge/tests-offline-14A38B) ![No agent framework](https://img.shields.io/badge/agent-hand--written%20state%20machine-111827) ![License: MIT](https://img.shields.io/badge/license-MIT-F2A93B)
+[![CI](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml) ![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2FUditSinghChauhan%2Fscout-agent%2Fmain%2Fpyproject.toml) ![License](https://img.shields.io/github/license/UditSinghChauhan/scout-agent)
+
+The CI badge covers lint and format, strict mypy, tests on Python 3.11–3.13 with coverage ≥ 90%, the pinned deploy set, pip-audit and a wheel build smoke test ([workflow](.github/workflows/ci.yml)). The other two badges are read from `pyproject.toml` and the repository licence.
 
 **▶️ Live demo:** [scout-agent on Streamlit](https://scout-agent-bcqfwi4o8mgdxqc3ydjrex.streamlit.app/) (replays recorded runs, no sign-in) &nbsp;·&nbsp; **📊 Deck:** [Scout_deck.pdf](docs/Scout_deck.pdf) · [Scout_deck.pptx](docs/Scout_deck.pptx) &nbsp;·&nbsp; **🏗️ Architecture:** [docs/architecture.md](docs/architecture.md) &nbsp;·&nbsp; **🧪 Evals:** [evals/results.md](evals/results.md) &nbsp;·&nbsp; **📁 Real runs:** [examples/](examples/)
 
@@ -259,13 +261,14 @@ Future work: scheduled recurring runs (competitor tracking), vector memory for f
 ## Development
 
 ```bash
-pip install -r requirements.txt
-ruff check .          # lint (rules in pyproject.toml)
-pytest -q             # offline tests; no network, no API keys
+pip install -e ".[dev]" && pre-commit install
+ruff check . && ruff format --check .   # lint and format (rules in pyproject.toml)
+mypy                                    # strict for scout/
+pytest -q --cov=scout                   # offline tests; no network, no API keys
 python scripts/smoke.py   # optional: one real LLM + search + fetch round trip (needs .env)
 ```
 
-Conventions: prompts live in `scout/prompts/*.md`, every setting and budget in `scout/config.py`, library code emits events or logs (no `print`), and tests use `FakeLLM` / `FakeSearch` from `tests/fakes.py`. CI runs lint and tests on every push and pull request.
+Conventions: prompts live in `scout/prompts/*.md`, every setting and budget in `scout/config.py`, library code emits events or logs (no `print`), and tests use `FakeLLM` / `FakeSearch` from `tests/fakes.py`. CI runs every check above on each push and pull request. After changing dependencies in `pyproject.toml`, regenerate the pinned deploy set with `uv pip compile pyproject.toml --python-version 3.12 -o requirements.txt`.
 
 ## Links
 

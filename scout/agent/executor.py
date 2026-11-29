@@ -131,9 +131,7 @@ def _match(snippet: str, source: str, min_ratio: float) -> tuple[int, int, float
     return lo, hi, size / len(snip)
 
 
-def find_snippet_span(
-    snippet: str, source: str, min_ratio: float = 0.85
-) -> tuple[int, int] | None:
+def find_snippet_span(snippet: str, source: str, min_ratio: float = 0.85) -> tuple[int, int] | None:
     """Original-text span of ``source`` that ``snippet`` was taken from; None if not found."""
     found = _match(snippet, source, min_ratio)
     return (found[0], found[1]) if found else None

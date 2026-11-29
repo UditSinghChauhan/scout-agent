@@ -325,8 +325,8 @@ def test_scratchpad_keeps_last_two_in_full() -> None:
     pad = render_scratchpad(entries)
     assert "FULLTEXT0" in pad and "(summary)" in pad  # summaries keep a short excerpt
     assert pad.count("(summary)") == 3
-    assert "fetch_page({\"url\": \"u3\"})\nFULLTEXT3" in pad
-    assert "fetch_page({\"url\": \"u4\"})\nFULLTEXT4" in pad
+    assert 'fetch_page({"url": "u3"})\nFULLTEXT3' in pad
+    assert 'fetch_page({"url": "u4"})\nFULLTEXT4' in pad
 
 
 def test_untrusted_wrapper_neutralises_closing_tag() -> None:
