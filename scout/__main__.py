@@ -24,19 +24,33 @@ from rich.table import Table
 
 from scout.agent.orchestrator import Orchestrator
 from scout.cassette import CASSETTE_FILE, CassetteError, CassetteMissError, cassette_mode
-from scout.config import ABLATION_CHOICES, QUOTA_SKIP_RATIO, load_settings, route_labels
+from scout.config import (
+    ABLATION_CHOICES,
+    GROUND_TRUTH_DIR,
+    LABELS_DIR,
+    QUOTA_SKIP_RATIO,
+    REPO_ROOT,
+    load_settings,
+    route_labels,
+)
 from scout.eval import collect, load_tasks, render, write_results
 from scout.events import Event, RunRecorder, load_trace
+from scout.ground_truth import TruthError, check_truth
 from scout.insights import apply_feedback, insights_tables
+from scout.judge import JudgeError, JudgeRunner
+from scout.labels import done_keys, label_loop, labels_path, sample_claims
 from scout.memory.store import MemoryStore, reset_memory
 from scout.quota import QuotaLedger
+from scout.score_report import render_score_report
 from scout.session import recording_orchestrator, replay_orchestrator, report_diff
 from scout.suite import SuiteError, SuiteOutcome, SuiteRunner, load_suite
+from scout.suite_briefs import open_suite
 from scout.suite_report import render_suite_report, write_report
 from scout.ui.viewmodel import wait_line
 
 app = typer.Typer(add_completion=False, help="Scout: purpose-aware company research agent.")
 console = Console()
+DEFAULT_SUITE_FILE = REPO_ROOT / "evals" / "suite.yaml"
 
 
 @app.callback()
@@ -481,6 +495,147 @@ def eval_report(
         console.print(f"[red]{exc}[/]")
         raise typer.Exit(1) from exc
     console.print(f"Report -> {out}")
+
+
+@eval_app.command("truth")
+def eval_truth(
+    check: Annotated[
+        bool, typer.Option("--check", help="Validate the ground-truth files of the suite's tasks.")
+    ] = False,
+    suite_file: Annotated[
+        Path, typer.Option("--suite", help="Suite YAML naming the tasks.")
+    ] = DEFAULT_SUITE_FILE,
+    truth_dir: Annotated[
+        Path, typer.Option("--dir", help="Ground-truth directory (one <task-id>.yaml per task).")
+    ] = GROUND_TRUTH_DIR,
+) -> None:
+    """Ground truth of the suite's tasks: --check validates every file (exit 1 on errors)."""
+    if not check:
+        raise typer.BadParameter("nothing to do: pass --check")
+    try:
+        tasks = [t.id for t in load_suite(suite_file).tasks]
+    except SuiteError as exc:
+        console.print(f"[red]{exc}[/]", markup=False)
+        raise typer.Exit(1) from exc
+    errors, warnings = check_truth(truth_dir, tasks)
+    for line in errors:
+        console.print(f"error: {line}", markup=False, highlight=False)
+    for line in warnings:
+        console.print(f"warning: {line}", markup=False, highlight=False)
+    if errors:
+        raise typer.Exit(1)
+    console.print(f"Ground truth OK for {len(tasks)} tasks ({len(warnings)} warnings).")
+
+
+@eval_app.command("judge")
+def eval_judge(
+    suite_dir: Annotated[Path, typer.Argument(help="Suite results, e.g. examples/evals/<id>.")],
+    suite_file: Annotated[
+        Path, typer.Option("--suite", help="Suite YAML with scoring.judge_model.")
+    ] = DEFAULT_SUITE_FILE,
+) -> None:
+    """Judge the suite's saved briefs with real quota (claim support, purpose-aware vs generic).
+
+    Resumable: judged items are skipped. A pre-flight check before each call pauses the run when
+    the judge model's quota cannot cover it, and says when the quota resets.
+    """
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    try:
+        spec = load_suite(suite_file)
+        manifest = open_suite(suite_dir)
+        if spec.scoring is None:
+            raise JudgeError(f"{suite_file} has no scoring.judge_model")
+        if spec.id != manifest.suite:
+            raise JudgeError(
+                f"{suite_file} is suite {spec.id!r}, {suite_dir} is {manifest.suite!r}"
+            )
+        runner = JudgeRunner(
+            suite_dir,
+            spec.scoring.judge_model,
+            load_settings(),
+            notify=lambda message: console.print(f"[dim]{message}[/]"),
+        )
+        outcome = runner.run()
+    except (SuiteError, JudgeError) as exc:
+        console.print(f"[red]{exc}[/]", markup=False)
+        raise typer.Exit(1) from exc
+    console.print(
+        f"[bold]Judged {len(outcome.judged)}[/] ({outcome.already} already done, "
+        f"{len(outcome.skipped)} skipped)"
+    )
+    for line in outcome.skipped:
+        console.print(f"skipped {line}", markup=False, highlight=False)
+    if outcome.paused:
+        console.print(f"Paused: {outcome.paused}", markup=False, highlight=False)
+        for provider, at in outcome.resets.items():
+            console.print(f"  {provider} quota resets {at.astimezone():%Y-%m-%d %H:%M %Z}")
+        console.print("Re-run the same command after the reset to continue.")
+
+
+@eval_app.command("label")
+def eval_label(
+    suite_dir: Annotated[Path, typer.Argument(help="Suite results, e.g. examples/evals/<id>.")],
+    n: Annotated[int, typer.Option("--n", min=1, help="Claims in the sample.")] = 40,
+    seed: Annotated[int, typer.Option("--seed", help="Sample seed.")] = 7,
+    labels_dir: Annotated[
+        Path, typer.Option("--labels-dir", help="Where <suite-id>/labels.jsonl is kept.")
+    ] = LABELS_DIR,
+) -> None:
+    """Label a blind, stratified sample of claims by hand (s/p/u, k = skip, q = quit; resumable)."""
+    try:
+        manifest = open_suite(suite_dir)
+    except SuiteError as exc:
+        console.print(f"[red]{exc}[/]", markup=False)
+        raise typer.Exit(1) from exc
+    items = sample_claims(suite_dir, manifest, n, seed)
+    path = labels_path(labels_dir, manifest.suite)
+    done = len(done_keys(path) & {i.key for i in items})
+    console.print(f"{len(items)} claims sampled (seed {seed}); {done} already labelled.")
+
+    def ask(prompt: str) -> str:
+        try:
+            return str(click.prompt(prompt, default="", show_default=False, prompt_suffix=" > "))
+        except click.Abort:
+            raise EOFError from None
+
+    def show(text: str) -> None:
+        console.print(text, markup=False, highlight=False)
+
+    saved = label_loop(items, path, ask, show, seed)
+    console.print(f"Saved {saved} labels -> {path}")
+
+
+@eval_app.command("score")
+def eval_score(
+    suite_dir: Annotated[Path, typer.Argument(help="Suite results, e.g. examples/evals/<id>.")],
+    out: Annotated[
+        Path | None, typer.Option(help="Write the report to this file instead of stdout.")
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Allow --out to replace an existing file.")
+    ] = False,
+    truth_dir: Annotated[
+        Path, typer.Option("--truth-dir", help="Ground-truth directory.")
+    ] = GROUND_TRUTH_DIR,
+    labels_dir: Annotated[
+        Path, typer.Option("--labels-dir", help="Where <suite-id>/labels.jsonl is kept.")
+    ] = LABELS_DIR,
+) -> None:
+    """Deterministic score report (offline): recall, claim support, pairwise, agreement."""
+    try:
+        text = render_score_report(suite_dir, truth_dir, labels_dir)
+    except (SuiteError, TruthError) as exc:
+        console.print(f"[red]{exc}[/]", markup=False)
+        raise typer.Exit(1) from exc
+    if out is None:
+        sys.stdout.write(text)  # plain text: Rich would wrap and interpret markup
+        return
+    try:
+        write_report(text, out, force=force)
+    except FileExistsError as exc:
+        console.print(f"[red]{exc}[/]", markup=False)
+        raise typer.Exit(1) from exc
+    console.print(f"Scores -> {out}")
 
 
 def _print_outcome(outcome: SuiteOutcome, results: Path) -> None:

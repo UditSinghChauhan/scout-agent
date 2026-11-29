@@ -1,0 +1,20 @@
+# Ground truth for suite task `sales-zoho` (scout/ground_truth.py has the schema).
+# Validate with: python -m scout eval truth --check
+# Facts are filled in by hand from the cited source; set `checked_on` to the day they were checked.
+# `key: true` facts count towards recall. Matching is deterministic (no LLM):
+#   kind: number -> match: {value: N or values: [N, M, ...] (exactly one), unit, tolerance_pct};
+#                   any listed value within the tolerance matches. "18,000", "18k" and
+#                   "18 thousand" all read as 18000. A currency ("usd", "inr", "$", "₹") or "%"
+#                   unit must be on the number; any other unit is a word the claim must contain.
+#   kind: text   -> match: {all_of: [...], any_of: [...]} (one or both): every all_of keyword
+#                   and, if given, at least one any_of keyword; case and accent insensitive.
+company: Zoho
+checked_on: 2026-11-29
+facts: []
+# Example entry (placeholder values, not a checked fact):
+#   - id: example-headcount
+#     statement: "<what the source says, in one sentence>"
+#     kind: number
+#     match: {value: 0, unit: employees, tolerance_pct: 10}
+#     source_url: https://example.com/source-page
+#     key: true

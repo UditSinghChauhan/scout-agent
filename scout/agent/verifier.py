@@ -51,6 +51,8 @@ class ClaimRevisions(BaseModel):
     revisions: list[ClaimRevision] = Field(default_factory=list)
 
 
+# TODO(phase 4): unit-aware numeric fidelity ("18k" vs "18,000", "$1.2bn") should use
+# scout.textutil.quantities(); kept as is so verifier behaviour does not change mid-suite.
 def numbers_in(text: str) -> set[str]:
     """Normalised numbers in ``text`` ("30,300" -> "30300", "1.05" stays, "2023" stays)."""
     found = set()
