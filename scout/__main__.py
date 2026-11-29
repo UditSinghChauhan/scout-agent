@@ -2,6 +2,9 @@
 
 ``run --record`` also writes a cassette, ``replay-run <dir>`` re-executes one offline and
 ``quota`` shows today's usage per model.
+
+Startup stays fast: only typer, Rich's console and ``scout.config`` load at import time; each
+command imports the agent, tools and stores it needs (``scout --help`` never loads trafilatura).
 """
 
 from __future__ import annotations
@@ -14,17 +17,12 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import click
 import typer
 from rich.console import Console
-from rich.markdown import Markdown
-from rich.panel import Panel
-from rich.table import Table
 
-from scout.agent.orchestrator import Orchestrator
-from scout.cassette import CASSETTE_FILE, CassetteError, CassetteMissError, cassette_mode
 from scout.config import (
     ABLATION_CHOICES,
     GROUND_TRUTH_DIR,
@@ -34,20 +32,10 @@ from scout.config import (
     load_settings,
     route_labels,
 )
-from scout.eval import collect, load_tasks, render, write_results
-from scout.events import Event, RunRecorder, load_trace
-from scout.ground_truth import TruthError, check_truth
-from scout.insights import apply_feedback, insights_tables
-from scout.judge import JudgeError, JudgeRunner
-from scout.labels import done_keys, label_loop, labels_path, sample_claims
-from scout.memory.store import MemoryStore, reset_memory
-from scout.quota import QuotaLedger
-from scout.score_report import render_score_report
-from scout.session import recording_orchestrator, replay_orchestrator, report_diff
-from scout.suite import SuiteError, SuiteOutcome, SuiteRunner, load_suite
-from scout.suite_briefs import open_suite
-from scout.suite_report import render_suite_report, write_report
-from scout.ui.viewmodel import wait_line
+
+if TYPE_CHECKING:
+    from scout.events import Event
+    from scout.suite import SuiteOutcome
 
 app = typer.Typer(add_completion=False, help="Scout: purpose-aware company research agent.")
 console = Console()
@@ -61,6 +49,8 @@ def main() -> None:
 
 def _render_plan(payload: dict[str, Any]) -> None:
     """Show the plan as a table."""
+    from rich.table import Table
+
     table = Table(title=f"Plan ({payload.get('purpose_type')})", show_lines=False)
     table.add_column("#", style="bold")
     table.add_column("Question")
@@ -78,6 +68,8 @@ def _render_plan(payload: dict[str, Any]) -> None:
 def _print_wait(kind: str, payload: dict[str, Any]) -> None:
     """Show a rate-limit wait the moment it starts (no silent gaps)."""
     if kind == "rate_limited":
+        from scout.ui.viewmodel import wait_line
+
         console.print(f"  [dim]⏳ {wait_line(payload)}[/]")
 
 
@@ -141,6 +133,9 @@ def render_event(event: Event) -> None:
 
 def _render_finish(event: Event) -> None:
     """Print the brief and a metrics line."""
+    from rich.markdown import Markdown
+    from rich.panel import Panel
+
     p = event.payload
     if p.get("report_md"):
         console.print(Panel(Markdown(p["report_md"]), title="Brief", border_style="green"))
@@ -209,6 +204,11 @@ def run(
     ] = None,
 ) -> None:
     """Research a company for a purpose and write a cited brief to runs/<run_id>/."""
+    from scout.agent.orchestrator import Orchestrator
+    from scout.cassette import cassette_mode
+    from scout.events import RunRecorder
+    from scout.session import recording_orchestrator
+
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     settings = load_settings()
     try:
@@ -256,6 +256,10 @@ def replay_run(
 
     The replay is written to <run_dir>/replay/; it must reproduce report.md byte for byte.
     """
+    from scout.cassette import CASSETTE_FILE, CassetteError, CassetteMissError
+    from scout.events import RunRecorder
+    from scout.session import replay_orchestrator, report_diff
+
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     if not (run_dir / CASSETTE_FILE).is_file():
         console.print(f"[red]No {CASSETTE_FILE} in {run_dir}; record with `scout run --record`.[/]")
@@ -294,11 +298,17 @@ def replay_run(
 @app.command()
 def quota() -> None:
     """Show today's requests and tokens per model against its free daily cap."""
+    from rich.table import Table
+
+    from scout.quota import QuotaLedger
+
     settings = load_settings()
     ledger = QuotaLedger.open(settings.db_path)
     labels = route_labels()
     table = Table(title="Daily quota (free tier)")
-    for column in ("Model", "Quota day", "Requests", "Tokens", "Used", "Resets"):
+    # Full provider/model names at any width: the other columns wrap instead.
+    table.add_column("Model", no_wrap=True, min_width=max(map(len, labels), default=5))
+    for column in ("Requests", "Tokens", "Used", "Resets"):
         table.add_column(column)
     for usage in ledger.today(labels):
         fraction = usage.fraction
@@ -307,7 +317,6 @@ def quota() -> None:
         reset = ledger.next_reset(usage.provider).astimezone().strftime("%Y-%m-%d %H:%M %Z")
         table.add_row(
             usage.label,
-            usage.quota_day,
             f"{usage.requests}/{usage.request_cap or '?'}",
             f"{usage.tokens}/{usage.token_cap or '?'}",
             f"[{style}]{used}[/]" if style else used,
@@ -322,6 +331,8 @@ def quota() -> None:
 
 def _load_final(runs_dir: Path, run_id: str) -> dict[str, Any] | None:
     """The run_finished payload of a saved run (brief + evidence), or None."""
+    from scout.events import load_trace
+
     trace = runs_dir / run_id / "trace.jsonl"
     if not trace.is_file():
         return None
@@ -338,6 +349,9 @@ def feedback(
     rating: Annotated[str, typer.Argument(help="up or down.")],
 ) -> None:
     """Thumbs up/down on a report section: updates its cited domains and the run's lessons."""
+    from scout.insights import apply_feedback
+    from scout.memory.store import MemoryStore
+
     if rating not in ("up", "down"):
         raise typer.BadParameter("rating must be 'up' or 'down'")
     settings = load_settings()
@@ -361,6 +375,9 @@ def feedback(
 @app.command()
 def insights() -> None:
     """Show runs, lessons and the most and least reliable sources."""
+    from scout.insights import insights_tables
+    from scout.memory.store import MemoryStore
+
     settings = load_settings()
     store = MemoryStore(settings.db_path)
     for table in insights_tables(store):
@@ -375,6 +392,8 @@ def reset(
     cache: Annotated[bool, typer.Option("--cache", help="Also delete data/cache.")] = False,
 ) -> None:
     """Wipe Scout's memory (data/scout.db) and optionally the search/fetch cache."""
+    from scout.memory.store import reset_memory
+
     if not yes:
         console.print("Refusing to reset without --yes.")
         raise typer.Exit(1)
@@ -407,10 +426,15 @@ def eval_cmd(
     """Print eval results for recorded runs (examples/ and examples/dev-runs/), or run live."""
     if ctx.invoked_subcommand is not None:
         return  # `scout eval suite ...`: the subcommand does the work
+    from scout.eval import collect, load_tasks, render, write_results
+
     settings = load_settings()
     if live is None and not from_runs:
         raise typer.BadParameter("use --from-runs or --live <tasks.yaml>")
     if live is not None:
+        from scout.agent.orchestrator import Orchestrator
+        from scout.events import RunRecorder
+
         tasks = load_tasks(live)
         live_dir = settings.runs_dir
         for task in tasks:
@@ -452,6 +476,8 @@ def eval_suite(
     Before each run a pre-flight check estimates its cost; when today's quota cannot cover it the
     suite stops and says when the quota resets.
     """
+    from scout.suite import SuiteError, SuiteRunner, load_suite
+
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     settings = load_settings()
     try:
@@ -482,6 +508,9 @@ def eval_report(
     ] = False,
 ) -> None:
     """Deterministic Markdown report of a suite: medians and ranges per config × task, pairs."""
+    from scout.suite import SuiteError
+    from scout.suite_report import render_suite_report, write_report
+
     try:
         text = render_suite_report(suite_dir)
     except SuiteError as exc:
@@ -511,6 +540,9 @@ def eval_truth(
     ] = GROUND_TRUTH_DIR,
 ) -> None:
     """Ground truth of the suite's tasks: --check validates every file (exit 1 on errors)."""
+    from scout.ground_truth import check_truth
+    from scout.suite import SuiteError, load_suite
+
     if not check:
         raise typer.BadParameter("nothing to do: pass --check")
     try:
@@ -540,6 +572,10 @@ def eval_judge(
     Resumable: judged items are skipped. A pre-flight check before each call pauses the run when
     the judge model's quota cannot cover it, and says when the quota resets.
     """
+    from scout.judge import JudgeError, JudgeRunner
+    from scout.suite import SuiteError, load_suite
+    from scout.suite_briefs import open_suite
+
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     try:
         spec = load_suite(suite_file)
@@ -583,6 +619,10 @@ def eval_label(
     ] = LABELS_DIR,
 ) -> None:
     """Label a blind, stratified sample of claims by hand (s/p/u, k = skip, q = quit; resumable)."""
+    from scout.labels import done_keys, label_loop, labels_path, sample_claims
+    from scout.suite import SuiteError
+    from scout.suite_briefs import open_suite
+
     try:
         manifest = open_suite(suite_dir)
     except SuiteError as exc:
@@ -623,6 +663,11 @@ def eval_score(
     ] = LABELS_DIR,
 ) -> None:
     """Deterministic score report (offline): recall, claim support, pairwise, agreement."""
+    from scout.ground_truth import TruthError
+    from scout.score_report import render_score_report
+    from scout.suite import SuiteError
+    from scout.suite_report import write_report
+
     try:
         text = render_score_report(suite_dir, truth_dir, labels_dir)
     except (SuiteError, TruthError) as exc:

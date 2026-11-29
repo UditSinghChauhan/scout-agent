@@ -585,7 +585,8 @@ class SuiteRunner:
                 continue
             reason = self._preflight(manifest, key)
             if reason is None:
-                status = self._run_one(manifest, key)
+                progress = f"{len(manifest.runs) + 1}/{outcome.total}"
+                status = self._run_one(manifest, key, progress)
                 if status != "discarded":
                     outcome.ran.append(key.key)
                     outcome.done = len(manifest.runs)
@@ -636,8 +637,11 @@ class SuiteRunner:
             return DiskCache(self.settings.cache_dir, self.settings.cache_ttl_s)
         return None
 
-    def _run_one(self, manifest: Manifest, key: RunKey) -> str:
-        """Run, record and file one run; returns its status ("discarded" for a quota stop)."""
+    def _run_one(self, manifest: Manifest, key: RunKey, progress: str = "") -> str:
+        """Run, record and file one run; returns its status ("discarded" for a quota stop).
+
+        ``progress`` ("7/42") is shown when the run starts.
+        """
         scratch = self.paths.scratch(key)
         shutil.rmtree(scratch, ignore_errors=True)
         scratch.mkdir(parents=True)
@@ -645,7 +649,7 @@ class SuiteRunner:
             settings = self.run_settings_for(key, scratch)
             if key.parent is not None:
                 shutil.copyfile(self.paths.parent_db(key.task, key.rep), settings.db_path)
-            final, run_dir = self._record(key, settings)
+            final, run_dir = self._record(key, settings, progress)
             metrics = (final or {}).get("metrics") or {}
             if metrics.get("budget_reason") == "quota":
                 manifest.discarded_for_quota[key.key] = (
@@ -657,12 +661,14 @@ class SuiteRunner:
             entry = self._file(manifest, key, final, run_dir, settings)
             manifest.runs[key.key] = entry
             manifest.save(self.paths.manifest)  # last: a crash before this re-runs the run
-            self.notify(f"done {key.key}: {entry.status} ({entry.run_id})")
+            self.notify(run_summary(key.key, entry.status, entry.run_id, metrics))
             return entry.status
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
 
-    def _record(self, key: RunKey, settings: Settings) -> tuple[dict[str, Any] | None, Path]:
+    def _record(
+        self, key: RunKey, settings: Settings, progress: str = ""
+    ) -> tuple[dict[str, Any] | None, Path]:
         """Run the orchestrator with a cassette; return the run_finished payload and run dir."""
         goal = self.spec.task(key.task).goal
         backend = self.backend_factory(settings, self.spec.generation_models, self.ledger)
@@ -676,7 +682,8 @@ class SuiteRunner:
             fetcher=self.fetcher,
             cache=self._cache(),
         )
-        self.notify(f"run {key.key} ({orchestrator.run_id})")
+        counter = f"{progress} " if progress else ""
+        self.notify(f"run {counter}{key.key} ({orchestrator.run_id})")
         recorder = RunRecorder(settings.runs_dir, orchestrator.run_id)
         final: dict[str, Any] | None = None
         try:
@@ -724,6 +731,20 @@ class SuiteRunner:
             total_tokens=int(metrics.get("total_tokens") or 0),
             git_commit=metrics.get("git_commit") or git_commit(),
         )
+
+
+def _seconds(value: Any) -> str:
+    """Whole seconds, or n/a when unknown."""
+    return "n/a" if value is None else f"{float(value):.0f}s"
+
+
+def run_summary(key: str, status: str, run_id: str, metrics: dict[str, Any]) -> str:
+    """One line per finished run: status, tokens and active vs waiting time."""
+    tokens = int(metrics.get("total_tokens") or 0)
+    return (
+        f"done {key}: {status} · {tokens:,} tokens · active {_seconds(metrics.get('active_s'))}"
+        f" · waiting {_seconds(metrics.get('wait_s'))} ({run_id})"
+    )
 
 
 def _finished(event: Event) -> dict[str, Any] | None:

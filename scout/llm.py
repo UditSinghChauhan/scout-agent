@@ -469,7 +469,8 @@ class LLM:
                     raise LLMError(f"LLM call failed after {attempts} attempts: {exc}") from exc
                 delay = self._backoff(attempt, exc.retry_after)
                 self._check_deadline(delay)
-                logger.warning("Transient LLM error (%s); retrying in %.1fs", exc, delay)
+                # The listener shows the wait to the user; a WARNING here would print it twice.
+                logger.info("Transient LLM error (%s); retrying in %.1fs", exc, delay)
                 self._announce_wait(exc.model or name or tier, tier, delay)
                 self._sleep(delay)
                 continue

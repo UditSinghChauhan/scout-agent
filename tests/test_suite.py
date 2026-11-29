@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -632,7 +633,7 @@ def _cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, h: Harness) -> tuple[A
         search_providers=[h.search.provider()],
         fetcher=h.fetcher,
     )
-    monkeypatch.setattr(cli, "SuiteRunner", runner)
+    monkeypatch.setattr("scout.suite.SuiteRunner", runner)  # the CLI imports it per command
     suite_file = tmp_path / "suite.yaml"
     suite_file.write_text(json.dumps(spec({"purpose_aware": {}}).model_dump()), encoding="utf-8")
     return cli, suite_file
@@ -645,6 +646,9 @@ def test_eval_suite_cli_runs_then_skips(tmp_path: Path, monkeypatch: pytest.Monk
     first = CliRunner().invoke(cli.app, ["eval", "suite", str(suite_file)])
     assert first.exit_code == 0, first.output
     assert "1/1 runs done (1 this time)" in first.output and "Paused" not in first.output
+    assert re.search(r"run 1/1 purpose_aware/\S+ \(\S+\)", first.output)  # the counter
+    summary = r"done purpose_aware/\S+: \w+ · [\d,]+ tokens · active \d+s · waiting \d+s \(\S+\)"
+    assert re.search(summary, first.output), first.output
     again = CliRunner().invoke(cli.app, ["eval", "suite", str(suite_file)])
     assert "1/1 runs done (0 this time)" in again.output
     bad = CliRunner().invoke(cli.app, ["eval", "suite", str(suite_file), "--only", "nope"])
