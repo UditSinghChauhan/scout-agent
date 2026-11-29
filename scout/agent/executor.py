@@ -25,7 +25,7 @@ from typing import Any, Literal
 from scout.agent.budget import SYNTHESIS_RESERVE, Budget
 from scout.config import Settings
 from scout.events import Event, EventType
-from scout.llm import LLM, LLMValidationError
+from scout.llm import LLM, LLMValidationError, Message
 from scout.memory.store import domain_of
 from scout.playbooks import Playbook
 from scout.prompts import load_prompt
@@ -335,7 +335,7 @@ def render_scratchpad(entries: list[_Entry], full: int = 2) -> str:
 
 def _messages(
     system: str, entries: list[_Entry], iteration: int, force_finish: bool, full: int
-) -> list:
+) -> list[Message]:
     """Build the per-iteration prompt from the compact scratchpad."""
     user = f"## Observations\n{render_scratchpad(entries, full)}\n\n"
     if force_finish:
@@ -464,7 +464,9 @@ def execute_step(
         if item:
             evidence.append(item)
 
-    status = "done" if evidence else "no_findings"
+    status: Literal["done", "no_findings", "budget_exhausted"] = (
+        "done" if evidence else "no_findings"
+    )
     if budget.exhausted_reason:
         status = "budget_exhausted"
     return StepResult(

@@ -10,7 +10,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 import streamlit as st
@@ -58,7 +58,10 @@ HERO_GOALS = (
     "Prep me for an SDE intern interview at Zoho.",
     _PITCH.format("Freshworks"),
 )
-STATUS_COLORS = {
+BadgeColor = Literal[
+    "red", "orange", "yellow", "blue", "green", "violet", "gray", "grey", "primary"
+]
+STATUS_COLORS: dict[str, BadgeColor] = {
     "pending": "gray",
     "running": "blue",
     "done": "green",
@@ -297,7 +300,9 @@ def render_metrics(view: RunView) -> None:
         col.metric(label, fmt_metric(label, value))
 
 
-def _feedback_changed(cfg: Settings, run_id: str, key: str, title: str, final: dict) -> None:
+def _feedback_changed(
+    cfg: Settings, run_id: str, key: str, title: str, final: dict[str, Any]
+) -> None:
     """st.feedback callback: store a thumbs up/down for one section."""
     value = st.session_state.get(key)
     if value is None:

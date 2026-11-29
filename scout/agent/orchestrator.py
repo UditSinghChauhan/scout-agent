@@ -152,7 +152,8 @@ class Orchestrator:
                 event = next(gen)
             except StopIteration as stop:
                 yield from self._notices(stage)
-                return stop.value
+                value: T = stop.value  # StopIteration.value is untyped; gen returns T
+                return value
             yield from self._notices(stage)
             yield event
 
@@ -497,6 +498,7 @@ class Orchestrator:
                     state.brief = fallback_brief(state.task, state.playbook, state.ledger, note)
                     break
         yield from self._notices("synthesize")
+        assert state.brief is not None  # every attempt either synthesizes or falls back
         cited, total = citation_stats(state.brief, state.ledger)
         yield self._event("synthesize", "synthesis", {"claims": total, "cited_claims": cited})
 

@@ -29,6 +29,7 @@ dev = [
     "build>=1.2",
     "hatchling>=1.27",
     "mypy>=2.4",
+    "pandas-stubs",
     "pip-audit>=2.9",
     "pre-commit>=4.0",
     "pytest>=9.1",
@@ -47,6 +48,25 @@ packages = ["scout"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["scout", "app"]
+strict = true
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+# app/ holds only the Streamlit Cloud entry shim: default (non-strict) checking.
+module = ["app.*", "streamlit_app"]
+disallow_untyped_defs = false
+disallow_untyped_calls = false
+disallow_any_generics = false
+warn_return_any = false
+
+[[tool.mypy.overrides]]
+# Third-party packages that ship no type information.
+module = ["trafilatura.*", "ddgs.*", "tavily.*", "htmldate.*", "courlan.*"]
+ignore_missing_imports = true
 
 [tool.ruff]
 target-version = "py311"

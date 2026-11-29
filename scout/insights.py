@@ -12,7 +12,7 @@ from scout.memory.store import MemoryStore, domain_of, score
 def find_section(brief: dict[str, Any], name: str) -> dict[str, Any] | None:
     """Section whose title starts with (or else contains) ``name``, case-insensitive."""
     wanted = name.strip().lower()
-    sections = brief.get("sections", [])
+    sections: list[dict[str, Any]] = brief.get("sections", [])
     for sec in sections:
         if sec["title"].lower().startswith(wanted):
             return sec

@@ -13,7 +13,7 @@ import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol, TypeVar
+from typing import TYPE_CHECKING, Protocol, TypeVar, cast
 
 import openai
 from pydantic import BaseModel, ValidationError
@@ -22,6 +22,7 @@ from scout.config import Settings, load_settings
 
 if TYPE_CHECKING:
     import httpx2  # the openai SDK's HTTP client (a dependency of openai)
+    from openai.types.chat import ChatCompletionMessageParam
 
 logger = logging.getLogger(__name__)
 
@@ -296,15 +297,16 @@ class OpenAIBackend:
         tier: str = "smart",
     ) -> ChatResult:
         """Call ``chat.completions.create`` and map SDK errors onto Scout's LLM errors."""
-        extra: dict[str, object] = dict(self.params)
-        if json_mode:
-            extra["response_format"] = {"type": "json_object"}
+        # Message dicts carry role + content, the shape of the SDK's message TypedDicts.
+        sdk_messages = cast("list[ChatCompletionMessageParam]", list(messages))
         try:
             raw = self._client.chat.completions.with_raw_response.create(
                 model=model,
-                messages=list(messages),  # type: ignore[arg-type]
+                messages=sdk_messages,
                 temperature=temperature,
-                **extra,  # type: ignore[arg-type]
+                response_format={"type": "json_object"} if json_mode else openai.omit,
+                # Provider-specific params (e.g. reasoning_effort): merged into the request body.
+                extra_body=self.params or None,
             )
             response = raw.parse()
         except openai.OpenAIError as exc:
@@ -518,7 +520,7 @@ class LLM:
 
     def _backoff(self, attempt: int, retry_after: float | None) -> float:
         """Exponential delay for ``attempt`` (0-based), honouring Retry-After, capped."""
-        delay = self.settings.llm_backoff_base_s * (2**attempt)
+        delay = self.settings.llm_backoff_base_s * (2.0**attempt)
         if retry_after is not None:
             delay = max(delay, retry_after)
         return min(delay, self.settings.llm_backoff_max_s)

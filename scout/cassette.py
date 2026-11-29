@@ -112,7 +112,8 @@ def _describe(kind: str, request: Any) -> str:
 
 def _named_error(type_name: str, message: str) -> Exception:
     """An exception whose class name and text match a recorded one (for identical observations)."""
-    return type(type_name, (Exception,), {})(message)
+    named: type[Exception] = type(type_name, (Exception,), {})
+    return named(message)
 
 
 def _error_entry(exc: BaseException) -> dict[str, Any]:

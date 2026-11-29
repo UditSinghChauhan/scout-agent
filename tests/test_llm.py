@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+import httpx2  # the openai SDK's HTTP client
 import openai
 import pytest
 from pydantic import BaseModel
@@ -12,6 +14,7 @@ from scout.llm import (
     LLM,
     LLMError,
     LLMValidationError,
+    OpenAIBackend,
     TransientLLMError,
     extract_json_text,
     is_transient,
@@ -35,6 +38,50 @@ def _sdk_error(cls: type[openai.OpenAIError], **attrs: object) -> Exception:
 
 def _status_error(cls: type[openai.APIStatusError], code: int) -> Exception:
     return _sdk_error(cls, status_code=code)
+
+
+def _capture_backend(bodies: list[dict], params: dict[str, str]) -> OpenAIBackend:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(json.loads(request.content))
+        reply = {
+            "id": "x",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": "{}"},
+                }
+            ],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
+        return httpx2.Response(200, json=reply)
+
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    return OpenAIBackend("k", "https://llm.example/v1", params=params, http_client=client)
+
+
+def test_openai_backend_request_body_carries_json_mode_and_provider_params() -> None:
+    bodies: list[dict] = []
+    backend = _capture_backend(bodies, {"reasoning_effort": "low"})
+    msgs = [{"role": "user", "content": "hi"}]
+    backend.chat(model="m", messages=msgs, json_mode=True, temperature=0.2)
+    backend.chat(model="m", messages=msgs, json_mode=False, temperature=0.2)
+    json_body, text_body = bodies
+    assert json_body["response_format"] == {"type": "json_object"}
+    assert json_body["reasoning_effort"] == "low"  # top level, not nested
+    assert json_body["messages"] == msgs and json_body["temperature"] == 0.2
+    assert "response_format" not in text_body and text_body["reasoning_effort"] == "low"
+
+
+def test_openai_backend_without_params_sends_no_extras() -> None:
+    bodies: list[dict] = []
+    _capture_backend(bodies, {}).chat(
+        model="m", messages=[{"role": "user", "content": "hi"}], json_mode=False, temperature=0
+    )
+    assert set(bodies[0]) == {"model", "messages", "temperature"}
 
 
 def test_complete_json_valid_first_try() -> None:

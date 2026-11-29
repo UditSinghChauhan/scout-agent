@@ -25,6 +25,8 @@ from scout.schemas import Brief, Claim
 _NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
 _EVIDENCE_ID_RE = re.compile(r"\bE\d+\b")
 
+IssueKind = Literal["unsupported", "numeric"]
+
 
 @dataclass(frozen=True)
 class ClaimIssue:
@@ -32,7 +34,7 @@ class ClaimIssue:
 
     claim_id: str  # "S<section>C<claim>", 1-based
     text: str
-    kind: Literal["unsupported", "numeric"]
+    kind: IssueKind
     detail: str
 
 
@@ -64,7 +66,7 @@ def numbers_in(text: str) -> set[str]:
     return found
 
 
-def check_claim(claim: Claim, ledger: EvidenceLedger) -> tuple[str, str] | None:
+def check_claim(claim: Claim, ledger: EvidenceLedger) -> tuple[IssueKind, str] | None:
     """Return (kind, detail) if the claim fails a check, else None."""
     known = ledger.by_id()
     cited = [known[i] for i in claim.evidence_ids if i in known]
