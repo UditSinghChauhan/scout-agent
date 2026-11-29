@@ -188,10 +188,30 @@ These runs predate the snippet provenance check (`17e8102`): 4 were recorded at 
 
 ```bash
 python -m scout eval suite evals/suite.yaml --frozen-cache   # real quota; re-run to resume
-python -m scout eval report examples/evals/ablation-v1       # deterministic Markdown, no scoring
+python -m scout eval report examples/evals/ablation-v1       # deterministic Markdown, run metrics
 ```
 
 Finished runs are kept in `examples/evals/<suite>/manifest.json` and skipped on the next invocation. Before each run, a pre-flight check compares the median cost of past runs with today's quota headroom, and stops cleanly with the reset time if the quota can't cover it. `--frozen-cache` shares one search and fetch cache across the whole suite, so every config sees the same web content. Each run's trace, report and metrics are committed under `examples/evals/<suite>/<config>/<task>/<rep>/` unless a privacy gate finds a key-shaped string or a personal-profile URL. Cassettes and memory databases stay local in `runs/evals/`. The ablation switches also work on single runs: `SCOUT_PLAYBOOK=generic`, `SCOUT_CRITIC=off`, `SCOUT_LESSONS=off` (or `scout run --playbook/--critic/--lessons`).
+
+### Scoring the suite
+
+The saved briefs are scored afterwards, without new agent runs:
+
+```bash
+python -m scout eval truth --check                          # validate evals/ground_truth/<task>.yaml
+python -m scout eval judge examples/evals/ablation-v1       # LLM judge; real quota; re-run to resume
+python -m scout eval label examples/evals/ablation-v1 --n 40 --seed 7   # hand labels, blind
+python -m scout eval score examples/evals/ablation-v1       # deterministic Markdown, offline
+```
+
+- **Key-fact recall** (no LLM): the share of each task's hand-checked key facts that any claim states, by match rules. Section names are ignored, so generic briefs are scored the same way.
+  - **Numbers**: a `value` or a list of accepted `values`, within a tolerance. "18,000", "18k" and "18 thousand" are the same; currency and `%` must match.
+  - **Text**: every `all_of` keyword and, if given, at least one `any_of` keyword (case and accent insensitive).
+- **Claim support**: one judge call per brief returns `supported`, `partial` or `unsupported` for each claim against the snippets it cites.
+- **Purpose-aware vs generic**: per task and repeat, the judge compares the two briefs against the goal twice, with positions swapped. A win or loss counts only when both orders agree.
+- **Judge–human agreement**: percent and Cohen's κ against `scout eval label`, a stratified sample of claims shown one at a time with their snippets and domains only (no config, run id or verdict).
+
+The judge is `scoring.judge_model` in the suite file. It must not be a generation model, and it is blind to configs and switches. Its calls go through the router and the quota ledger with the same pre-flight as the suite, and are recorded to a local cassette. Results are appended to `examples/evals/<suite>/scores/`, so a re-run skips what is done and a partial suite can be scored. Human labels are committed in `evals/labels/<suite>/labels.jsonl`. The report lists how complete each input is and every missing item.
 
 Run 2 vs run 4 in the Insights tab (recorded runs, no database needed):
 
