@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -73,62 +74,116 @@ def _print_wait(kind: str, payload: dict[str, Any]) -> None:
         console.print(f"  [dim]⏳ {wait_line(payload)}[/]")
 
 
+def _render_stage(event: Event) -> None:
+    p = event.payload
+    console.rule(f"[bold cyan]{event.stage}")
+    if event.stage == "recall":
+        console.print(
+            f"  memory: {p.get('fresh_facts')} fresh facts, {p.get('stale_facts')} stale, "
+            f"{len(p.get('lessons', []))} lessons, {p.get('known_sources')} rated sources"
+        )
+
+
+def _render_memory_hit(event: Event) -> None:
+    p = event.payload
+    console.print(
+        f"\n[bold green]Step {p['step_id']} from memory:[/] {p['question']} "
+        f"(facts {p['fact_ids']} -> {p['evidence_ids']})"
+    )
+
+
+def _render_lesson(event: Event) -> None:
+    p = event.payload
+    tag = "merged into" if p.get("merged") else "new"
+    console.print(f"  [bold green]lesson {tag}[/] L{p.get('lesson_id')}: {p.get('text')}")
+
+
+def _render_step(event: Event) -> None:
+    p = event.payload
+    console.print(f"\n[bold magenta]Step {p['id']}:[/] {p['question']}")
+
+
+def _render_tool_call(event: Event) -> None:
+    p = event.payload
+    args = json.dumps(p.get("args", {}), ensure_ascii=False)
+    console.print(f"  [blue]tool[/] {p.get('tool')}({args})")
+
+
+def _render_tool_result(event: Event) -> None:
+    p = event.payload
+    style = "green" if p.get("ok") else "red"
+    console.print(f"  [{style}]result[/] {p.get('summary', '')}")
+
+
+def _render_rejected(event: Event) -> None:
+    p = event.payload
+    where = p.get("url") or p.get("domain")
+    console.print(f"  [red]rejected[/] {p.get('reason')}: {where}")
+
+
+def _render_critique(event: Event) -> None:
+    p = event.payload
+    verdict = f"step {p.get('step_id')}: {p.get('verdict')} — {p.get('reason')}"
+    console.print(f"  [bold cyan]critic[/] {verdict}")
+
+
+def _render_switch(event: Event) -> None:
+    p = event.payload
+    console.print(
+        f"  [bold magenta]switch[/] {p.get('tier')}: {p.get('from')} -> {p.get('to')} "
+        f"({p.get('reason')})"
+    )
+
+
+def _render_verification(event: Event) -> None:
+    p = event.payload
+    console.print(
+        f"  verifier: flagged={p.get('flagged')} numeric={len(p.get('flagged_numeric', []))} "
+        f"revised={p.get('revised')} moved_to_unknowns={len(p.get('moved_to_unknowns', []))}"
+    )
+
+
+def _render_retry(event: Event) -> None:
+    p = event.payload
+    console.print(f"  [bold yellow]retry[/] step {p.get('step_id')}: {p.get('new_approach')}")
+
+
+def _render_synthesis(event: Event) -> None:
+    p = event.payload
+    console.print(f"  claims: {p.get('claims')}, cited: {p.get('cited_claims')}")
+
+
+# One renderer per trace event type; types not listed (e.g. llm_call) are not printed.
+_RENDERERS: dict[str, Callable[[Event], None]] = {
+    "stage_started": _render_stage,
+    "memory_hit": _render_memory_hit,
+    "lesson_learned": _render_lesson,
+    "plan_created": lambda event: _render_plan(event.payload),
+    "step_started": _render_step,
+    "thought": lambda event: console.print(f"  [yellow]thought[/] {event.payload.get('text', '')}"),
+    "tool_call": _render_tool_call,
+    "tool_result": _render_tool_result,
+    "evidence_rejected": _render_rejected,
+    "critique": _render_critique,
+    "retry": _render_retry,
+    "replan": lambda event: console.print(
+        f"  [bold yellow]replan[/] + {event.payload.get('added_step', {}).get('question')}"
+    ),
+    "provider_switched": _render_switch,
+    "verification": _render_verification,
+    "synthesis": _render_synthesis,
+    "error": lambda event: console.print(
+        f"  [bold red]error[/] {event.payload.get('message', '')}"
+    ),
+    "run_finished": lambda event: _render_finish(event),
+}
+
+
 def render_event(event: Event) -> None:
     """Print one trace event."""
-    p = event.payload
-    if event.type == "stage_started":
-        console.rule(f"[bold cyan]{event.stage}")
-        if event.stage == "recall":
-            console.print(
-                f"  memory: {p.get('fresh_facts')} fresh facts, {p.get('stale_facts')} stale, "
-                f"{len(p.get('lessons', []))} lessons, {p.get('known_sources')} rated sources"
-            )
-    elif event.type == "memory_hit":
-        console.print(
-            f"\n[bold green]Step {p['step_id']} from memory:[/] {p['question']} "
-            f"(facts {p['fact_ids']} -> {p['evidence_ids']})"
-        )
-    elif event.type == "lesson_learned":
-        tag = "merged into" if p.get("merged") else "new"
-        console.print(f"  [bold green]lesson {tag}[/] L{p.get('lesson_id')}: {p.get('text')}")
-    elif event.type == "plan_created":
-        _render_plan(p)
-    elif event.type == "step_started":
-        console.print(f"\n[bold magenta]Step {p['id']}:[/] {p['question']}")
-    elif event.type == "thought":
-        console.print(f"  [yellow]thought[/] {p.get('text', '')}")
-    elif event.type == "tool_call":
-        args = json.dumps(p.get("args", {}), ensure_ascii=False)
-        console.print(f"  [blue]tool[/] {p.get('tool')}({args})")
-    elif event.type == "tool_result":
-        style = "green" if p.get("ok") else "red"
-        console.print(f"  [{style}]result[/] {p.get('summary', '')}")
-    elif event.type == "evidence_rejected":
-        where = p.get("url") or p.get("domain")
-        console.print(f"  [red]rejected[/] {p.get('reason')}: {where}")
-    elif event.type == "critique":
-        verdict = f"step {p.get('step_id')}: {p.get('verdict')} — {p.get('reason')}"
-        console.print(f"  [bold cyan]critic[/] {verdict}")
-    elif event.type == "retry":
-        console.print(f"  [bold yellow]retry[/] step {p.get('step_id')}: {p.get('new_approach')}")
-    elif event.type == "replan":
-        console.print(f"  [bold yellow]replan[/] + {p.get('added_step', {}).get('question')}")
-    elif event.type == "provider_switched":
-        console.print(
-            f"  [bold magenta]switch[/] {p.get('tier')}: {p.get('from')} -> {p.get('to')} "
-            f"({p.get('reason')})"
-        )
-    elif event.type == "verification":
-        console.print(
-            f"  verifier: flagged={p.get('flagged')} numeric={len(p.get('flagged_numeric', []))} "
-            f"revised={p.get('revised')} moved_to_unknowns={len(p.get('moved_to_unknowns', []))}"
-        )
-    elif event.type == "synthesis":
-        console.print(f"  claims: {p.get('claims')}, cited: {p.get('cited_claims')}")
-    elif event.type == "error":
-        console.print(f"  [bold red]error[/] {p.get('message', '')}")
-    elif event.type == "run_finished":
-        _render_finish(event)
+    renderer = _RENDERERS.get(event.type)
+    if renderer is not None:
+        renderer(event)
 
 
 def _render_finish(event: Event) -> None:

@@ -355,6 +355,171 @@ def _result_summary(obs: Observation, urls: tuple[str, ...]) -> str:
     return f"{len(text)} chars: {text[:140]}"
 
 
+def _system_prompt(
+    step: Step,
+    task: Task,
+    playbook: Playbook,
+    registry: ToolRegistry,
+    settings: Settings,
+    approach: str | None,
+) -> str:
+    """The executor's system prompt for ``step`` (with the critic's new approach on a retry)."""
+    purpose = f"{playbook.purpose_type}: {playbook.description}"
+    if task.user_context:
+        purpose += f" User context: {task.user_context}"
+    retry_note = f"\nRetry: an earlier attempt failed. New approach: {approach}" if approach else ""
+    return load_prompt(
+        "executor",
+        question=step.question + retry_note,
+        done_criteria=step.done_criteria or "a sourced answer to the question",
+        purpose=purpose,
+        tools=registry.describe(with_thought=True),
+        max_iterations=settings.max_react_iterations,
+        snippet_min_chars=settings.snippet_min_chars,
+    )
+
+
+@dataclass
+class _ReActLoop:
+    """One step's ReAct loop: the scratchpad and the source texts the model was shown."""
+
+    step: Step
+    llm: LLM
+    registry: ToolRegistry
+    budget: Budget
+    settings: Settings
+    emit: EmitFn
+    system: str
+    entries: list[_Entry] = field(default_factory=list)
+    # normalised URL seen -> texts the model was shown for it
+    sources: dict[str, list[str]] = field(default_factory=dict)
+
+    def _ask(self, iteration: int, force_finish: bool) -> Action:
+        """One LLM call for the next action (raises LLMValidationError on bad JSON)."""
+        full = self.settings.scratchpad_full_observations
+        messages = _messages(self.system, self.entries, iteration, force_finish, full)
+        return self.llm.complete_json(messages, Action, fast=True, include_schema=False)
+
+    def _thought(self, iteration: int | str, action: Action) -> Event:
+        payload = {"step_id": self.step.id, "iteration": iteration, "text": action.thought}
+        return self.emit("thought", payload)
+
+    def _error(self, message: str) -> Event:
+        return self.emit("error", {"step_id": self.step.id, "message": message})
+
+    def next_action(self, iteration: int) -> Generator[Event, None, Action | None]:
+        """Ask for one action; an invalid reply is noted in the scratchpad and gives None."""
+        try:
+            action = self._ask(iteration, force_finish=False)
+        except LLMValidationError as exc:
+            obs = Observation(tool="(invalid action)", ok=False, error=str(exc)[:300])
+            self.entries.append(_Entry(obs, ()))
+            yield self._error("invalid action JSON")
+            return None
+        yield self._thought(iteration, action)
+        return action
+
+    def _remember_sources(self, urls: Iterable[str], shown: Iterable[tuple[str, str]]) -> None:
+        """Record the URLs a tool exposed and the text the model was shown for each."""
+        for url in urls:
+            self.sources.setdefault(normalize_url(url), [])
+        for url, text in shown:
+            texts = self.sources.setdefault(normalize_url(url), [])
+            if text not in texts:
+                texts.append(text)
+
+    def run_tool(self, action: Action) -> Generator[Event, None, None]:
+        """Run the action's tool (charged unless repeated) and observe its result."""
+        args = _redact_profiles(action.args, self.settings.personal_profile_patterns)
+        yield self.emit("tool_call", {"step_id": self.step.id, "tool": action.tool, "args": args})
+        run = self.registry.run(action.tool or "", action.args)
+        if not run.repeated:
+            self.budget.charge_tool()
+        self._remember_sources(run.urls, run.sources)
+        self.entries.append(_Entry(run.observation, run.urls))
+        yield self.emit(
+            "tool_result",
+            {
+                "step_id": self.step.id,
+                "tool": run.observation.tool,
+                "ok": run.observation.ok,
+                "repeated": run.repeated,
+                "summary": _result_summary(run.observation, run.urls),
+            },
+        )
+
+    def loop(self) -> Generator[Event, None, tuple[Action | None, int]]:
+        """Iterate until a finish action or a budget stop; return (finish, iterations)."""
+        iterations = 0
+        for iteration in range(1, self.settings.max_react_iterations + 1):
+            if not self.budget.llm_available():
+                break
+            iterations = iteration
+            action = yield from self.next_action(iteration)
+            if action is None:
+                continue
+            if action.type == "finish":
+                return action, iterations
+            if not self.budget.tool_available():
+                break
+            yield from self.run_tool(action)
+        return None, iterations
+
+    def forced_finish(self) -> Generator[Event, None, Action | None]:
+        """Ask once more to finish from what was observed.
+
+        It ignores the wall clock (one call) but never eats the synthesis reserve.
+        """
+        used = self.budget.llm.usage.llm_calls
+        if not self.entries or used >= self.settings.max_llm_calls - SYNTHESIS_RESERVE:
+            return None
+        try:
+            forced = self._ask(0, force_finish=True)
+        except LLMValidationError:
+            yield self._error("invalid final action JSON")
+            return None
+        yield self._thought("final", forced)
+        return forced if forced.type == "finish" else None
+
+
+def _file_evidence(
+    step: Step,
+    finish: Action | None,
+    sources: dict[str, list[str]],
+    settings: Settings,
+    ledger: EvidenceLedger,
+    emit: EmitFn,
+) -> Generator[Event, None, tuple[list[Evidence], list[Rejection]]]:
+    """Check the findings against their sources; add the accepted ones to the ledger."""
+    accepted, rejected = _accept_findings(finish.findings if finish else [], sources, settings)
+    for rejection in rejected:
+        yield emit("evidence_rejected", rejection.payload(step.id))
+    if rejected:
+        reasons = dict(Counter(r.reason for r in rejected))
+        logger.info("Step %d: rejected %d findings %s", step.id, len(rejected), reasons)
+    evidence = [
+        item
+        for finding in accepted
+        if (item := ledger.add(finding, step.id, topic=step.question[:160]))
+    ]
+    return evidence, rejected
+
+
+def _step_status(
+    evidence: list[Evidence], budget: Budget
+) -> Literal["done", "no_findings", "budget_exhausted"]:
+    """``budget_exhausted`` wins; otherwise done when the step filed evidence."""
+    if budget.exhausted_reason:
+        return "budget_exhausted"
+    return "done" if evidence else "no_findings"
+
+
+def _sources_used(entries: list[_Entry], evidence: list[Evidence]) -> list[str]:
+    """Fetched pages plus every URL the step's evidence cites, sorted."""
+    fetched = {u for e in entries for u in e.urls if e.observation.tool == "fetch_page"}
+    return sorted(fetched | {e.source_url for e in evidence})
+
+
 def execute_step(
     step: Step,
     *,
@@ -372,110 +537,20 @@ def execute_step(
 
     ``approach`` is the critic's ``new_approach`` when the step is being retried.
     """
-    purpose = f"{playbook.purpose_type}: {playbook.description}"
-    if task.user_context:
-        purpose += f" User context: {task.user_context}"
-    retry_note = f"\nRetry: an earlier attempt failed. New approach: {approach}" if approach else ""
-    system = load_prompt(
-        "executor",
-        question=step.question + retry_note,
-        done_criteria=step.done_criteria or "a sourced answer to the question",
-        purpose=purpose,
-        tools=registry.describe(with_thought=True),
-        max_iterations=settings.max_react_iterations,
-        snippet_min_chars=settings.snippet_min_chars,
+    system = _system_prompt(step, task, playbook, registry, settings, approach)
+    react = _ReActLoop(step, llm, registry, budget, settings, emit, system)
+    finish, iterations = yield from react.loop()
+    if finish is None:
+        finish = yield from react.forced_finish()
+    evidence, rejected = yield from _file_evidence(
+        step, finish, react.sources, settings, ledger, emit
     )
-    full = settings.scratchpad_full_observations
-    entries: list[_Entry] = []
-    sources: dict[str, list[str]] = {}  # normalised URL seen -> texts the model was shown for it
-    finish: Action | None = None
-    iterations = 0
-
-    for iteration in range(1, settings.max_react_iterations + 1):
-        if not budget.llm_available():
-            break
-        iterations = iteration
-        try:
-            action = llm.complete_json(
-                _messages(system, entries, iteration, False, full),
-                Action,
-                fast=True,
-                include_schema=False,
-            )
-        except LLMValidationError as exc:
-            obs = Observation(tool="(invalid action)", ok=False, error=str(exc)[:300])
-            entries.append(_Entry(obs, ()))
-            yield emit("error", {"step_id": step.id, "message": "invalid action JSON"})
-            continue
-        yield emit("thought", {"step_id": step.id, "iteration": iteration, "text": action.thought})
-        if action.type == "finish":
-            finish = action
-            break
-        if not budget.tool_available():
-            break
-        args = _redact_profiles(action.args, settings.personal_profile_patterns)
-        yield emit("tool_call", {"step_id": step.id, "tool": action.tool, "args": args})
-        run = registry.run(action.tool or "", action.args)
-        if not run.repeated:
-            budget.charge_tool()
-        for url in run.urls:
-            sources.setdefault(normalize_url(url), [])
-        for url, text in run.sources:
-            texts = sources.setdefault(normalize_url(url), [])
-            if text not in texts:
-                texts.append(text)
-        entries.append(_Entry(run.observation, run.urls))
-        yield emit(
-            "tool_result",
-            {
-                "step_id": step.id,
-                "tool": run.observation.tool,
-                "ok": run.observation.ok,
-                "repeated": run.repeated,
-                "summary": _result_summary(run.observation, run.urls),
-            },
-        )
-
-    # Forced finish ignores the wall clock (one call) but never eats the synthesis reserve.
-    llm_room = budget.llm.usage.llm_calls < settings.max_llm_calls - SYNTHESIS_RESERVE
-    if finish is None and entries and llm_room:
-        try:
-            forced = llm.complete_json(
-                _messages(system, entries, 0, True, full), Action, fast=True, include_schema=False
-            )
-            yield emit(
-                "thought", {"step_id": step.id, "iteration": "final", "text": forced.thought}
-            )
-            finish = forced if forced.type == "finish" else None
-        except LLMValidationError:
-            yield emit("error", {"step_id": step.id, "message": "invalid final action JSON"})
-
-    accepted, rejected = _accept_findings(finish.findings if finish else [], sources, settings)
-    for rejection in rejected:
-        yield emit("evidence_rejected", rejection.payload(step.id))
-    if rejected:
-        reasons = dict(Counter(r.reason for r in rejected))
-        logger.info("Step %d: rejected %d findings %s", step.id, len(rejected), reasons)
-    evidence: list[Evidence] = []
-    for finding in accepted:
-        item = ledger.add(finding, step.id, topic=step.question[:160])
-        if item:
-            evidence.append(item)
-
-    status: Literal["done", "no_findings", "budget_exhausted"] = (
-        "done" if evidence else "no_findings"
-    )
-    if budget.exhausted_reason:
-        status = "budget_exhausted"
     return StepResult(
         step_id=step.id,
-        status=status,
+        status=_step_status(evidence, budget),
         evidence=evidence,
-        observations=[e.observation for e in entries],
+        observations=[e.observation for e in react.entries],
         iterations=iterations,
-        sources_used=sorted(
-            {u for e in entries for u in e.urls if e.observation.tool == "fetch_page"}
-            | {e.source_url for e in evidence}
-        ),
+        sources_used=_sources_used(react.entries, evidence),
         snippets_rejected=sum(r.reason in SNIPPET_REASONS for r in rejected),
     )
