@@ -139,6 +139,12 @@ class RunKey:
         return f"{self.config}/{self.task}/{self.rep}"
 
 
+class ScoringSpec(_Strict):
+    """How the suite's briefs are scored afterwards (not part of the run definition)."""
+
+    judge_model: str
+
+
 class SuiteSpec(_Strict):
     """A whole suite file."""
 
@@ -147,6 +153,7 @@ class SuiteSpec(_Strict):
     generation_models: list[str] = Field(min_length=1)
     tasks: list[TaskSpec] = Field(min_length=1)
     configs: dict[str, ConfigSpec] = Field(min_length=1)
+    scoring: ScoringSpec | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> SuiteSpec:
@@ -154,6 +161,15 @@ class SuiteSpec(_Strict):
         unknown = [m for m in self.generation_models if m not in known]
         if unknown:
             raise ValueError(f"unknown generation models {unknown}; known: {', '.join(known)}")
+        if self.scoring is not None:
+            judge = self.scoring.judge_model
+            if judge not in known:
+                raise ValueError(f"unknown judge model {judge!r}; known: {', '.join(known)}")
+            if judge in self.generation_models:
+                raise ValueError(
+                    f"judge model {judge!r} is also a generation model; a judge must not score "
+                    "its own output"
+                )
         ids = [t.id for t in self.tasks]
         if len(set(ids)) != len(ids):
             raise ValueError(f"task ids must be unique: {ids}")
@@ -218,8 +234,13 @@ def run_settings(settings: Settings) -> dict[str, Any]:
 
 
 def spec_hash(spec: SuiteSpec, settings: Settings) -> str:
-    """Short hash of the suite definition plus the run-shaping settings."""
-    payload = {"spec": spec.model_dump(mode="json"), "settings": run_settings(settings)}
+    """Short hash of the suite definition plus the run-shaping settings.
+
+    ``scoring`` is left out: choosing a judge does not change what the runs do, so it can be
+    added or changed without forcing a new suite id.
+    """
+    definition = spec.model_dump(mode="json", exclude={"scoring"})
+    payload = {"spec": definition, "settings": run_settings(settings)}
     return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()[:16]
 
 

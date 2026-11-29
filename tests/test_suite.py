@@ -31,6 +31,7 @@ from scout.suite import (
     load_manifest,
     load_suite,
     privacy_findings,
+    spec_hash,
 )
 from tests.fakes import FakeLLM, FakeRequest, FakeSearch, ScriptItem
 from tests.test_agent_core import (
@@ -200,6 +201,20 @@ class Harness:
 
     def metrics(self, suite: SuiteSpec, key: str) -> dict[str, Any]:
         return json.loads((self.results(suite) / key / "metrics.json").read_text())
+
+
+def test_scoring_is_validated_and_left_out_of_the_definition_hash() -> None:
+    plain = spec({"purpose_aware": {}})
+    scored = spec({"purpose_aware": {}}, scoring={"judge_model": QWEN})
+    settings = Settings()
+    assert spec_hash(scored, settings) == spec_hash(plain, settings)
+    assert spec_hash(spec({"purpose_aware": {}}, repeats=2), settings) != spec_hash(plain, settings)
+    with pytest.raises(ValueError, match="also a generation model"):
+        spec({"purpose_aware": {}}, scoring={"judge_model": MODELS[0]})
+    with pytest.raises(ValueError, match="unknown judge model"):
+        spec({"purpose_aware": {}}, scoring={"judge_model": "groq/llama-9"})
+    committed = load_suite(REPO_ROOT / "evals" / "suite.yaml")
+    assert committed.scoring is not None and committed.scoring.judge_model == QWEN
 
 
 def recall_of(events: list[Event]) -> dict[str, Any]:
