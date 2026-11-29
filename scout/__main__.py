@@ -24,7 +24,7 @@ from rich.table import Table
 
 from scout.agent.orchestrator import Orchestrator
 from scout.cassette import CASSETTE_FILE, CassetteError, CassetteMissError, cassette_mode
-from scout.config import ABLATION_CHOICES, QUOTA_SKIP_RATIO, ROUTES, load_settings
+from scout.config import ABLATION_CHOICES, QUOTA_SKIP_RATIO, load_settings, route_labels
 from scout.eval import collect, load_tasks, render, write_results
 from scout.events import Event, RunRecorder, load_trace
 from scout.insights import apply_feedback, insights_tables
@@ -279,7 +279,7 @@ def quota() -> None:
     """Show today's requests and tokens per model against its free daily cap."""
     settings = load_settings()
     ledger = QuotaLedger.open(settings.db_path)
-    labels = list(dict.fromkeys(c.label for tier in ROUTES.values() for c in tier))
+    labels = route_labels()
     table = Table(title="Daily quota (free tier)")
     for column in ("Model", "Quota day", "Requests", "Tokens", "Used", "Resets"):
         table.add_column(column)

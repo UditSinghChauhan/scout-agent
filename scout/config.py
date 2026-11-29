@@ -344,6 +344,11 @@ QUOTA_SKIP_RATIO = 0.9  # intake, plan, execute, critic: skip a model at 90% of 
 QUOTA_FINAL_RATIO = 1.0  # synthesis, verify, reflect may use the last 10% to finish the brief
 
 
+def route_labels() -> list[str]:
+    """Every candidate label in ROUTES, in first-seen order (e.g. ``groq/openai/gpt-oss-120b``)."""
+    return list(dict.fromkeys(c.label for tier in ROUTES.values() for c in tier))
+
+
 def _host(url: str) -> str:
     """Hostname of a URL, lowercase."""
     return url.split("://", 1)[-1].split("/", 1)[0].lower()

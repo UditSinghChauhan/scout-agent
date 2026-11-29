@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
-from scout.config import PROVIDERS, ROUTES, Candidate, Settings, provider_key
+from scout.config import PROVIDERS, ROUTES, Candidate, Settings, provider_key, route_labels
 from scout.llm import (
     CandidateUnavailableError,
     ChatBackend,
@@ -42,6 +42,19 @@ from scout.quota import QuotaLedger, QuotaPolicy
 logger = logging.getLogger(__name__)
 
 DAILY_COOLDOWN_S = 24 * 3600.0  # daily quota with no reported reset: sit out the whole run
+
+
+def _allowed_labels(models: Sequence[str] | None) -> set[str] | None:
+    """The allow-list as a set (None = every candidate); unknown labels raise ValueError."""
+    if models is None:
+        return None
+    known = route_labels()
+    unknown = [m for m in models if m not in known]
+    if unknown or not models:
+        raise ValueError(
+            f"Unknown or empty model list {list(models)!r}; known models: {', '.join(known)}"
+        )
+    return set(models)
 
 
 @dataclass
@@ -75,13 +88,21 @@ class RouterBackend:
         settings: Settings,
         clock: Callable[[], float] = time.monotonic,
         ledger: QuotaLedger | None = None,
+        models: Sequence[str] | None = None,
     ) -> RouterBackend:
-        """Build candidates from ``ROUTES``, skipping providers whose key is missing."""
+        """Build candidates from ``ROUTES``, skipping providers whose key is missing.
+
+        ``models`` (candidate labels such as ``groq/openai/gpt-oss-120b``) restricts every tier
+        to those candidates, in ROUTES order; the eval suite uses it to keep judge models free.
+        """
+        allowed = _allowed_labels(models)
         backends: dict[str, ChatBackend] = {}
         routes: dict[str, list[Candidate]] = {}
         for tier, candidates in ROUTES.items():
             routes[tier] = []
             for cand in candidates:
+                if allowed is not None and cand.label not in allowed:
+                    continue
                 provider = PROVIDERS[cand.provider]
                 key = provider_key(settings, provider)
                 if not key:
