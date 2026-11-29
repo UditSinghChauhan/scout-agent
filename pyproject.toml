@@ -18,7 +18,8 @@ dependencies = [
     "pydantic>=2.13.5,<3",
     "PyYAML>=6.0.3,<7",
     "rich>=15.0,<16",
-    "streamlit>=1.64,<2",
+    "streamlit>=1.67,<2",
+    "pillow>=13.0,<14",  # via streamlit; 12.x has 20 published advisories (pip-audit), fixed in 13.0
     "tavily-python>=0.8.4,<0.9",
     "trafilatura>=2.2,<3",
     "typer>=0.27.2,<0.29",  # 0.29 dropped Option(click_type=...), used by `scout run`

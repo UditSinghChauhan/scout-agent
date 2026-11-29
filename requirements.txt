@@ -51,8 +51,6 @@ httpcore==1.0.9
     # via httpx
 httpcore2==2.16.2
     # via httpx2
-httptools==0.9.0
-    # via streamlit
 httpx==0.28.1
     # via
     #   scout-agent (pyproject.toml)
@@ -111,8 +109,10 @@ pandas==3.0.6
     # via
     #   scout-agent (pyproject.toml)
     #   streamlit
-pillow==12.3.0
-    # via streamlit
+pillow==13.0.0
+    # via
+    #   scout-agent (pyproject.toml)
+    #   streamlit
 primp==2.0.1
     # via ddgs
 protobuf==7.36.2
@@ -167,14 +167,12 @@ sniffio==1.3.1
     # via openai
 starlette==1.10.0
     # via streamlit
-streamlit==1.64.0
+streamlit==1.67.0
     # via scout-agent (pyproject.toml)
 tavily-python==0.8.4
     # via scout-agent (pyproject.toml)
 tiktoken==0.14.0
     # via tavily-python
-toml==0.10.2
-    # via streamlit
 trafilatura==2.2.0
     # via scout-agent (pyproject.toml)
 truststore==0.10.5
