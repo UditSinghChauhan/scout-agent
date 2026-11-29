@@ -350,6 +350,20 @@ QUOTA_FINAL_RATIO = 1.0  # synthesis, verify, reflect may use the last 10% to fi
 # 11 committed runs in examples/ and examples/dev-runs/ at 3616262 (30 calls, 38,190 tokens).
 DEFAULT_RUN_COST = (30, 38_190)
 
+
+# --- Eval scoring (scout/judge.py, scout/labels.py, scout/score_report.py). ---
+
+GROUND_TRUTH_DIR = REPO_ROOT / "evals" / "ground_truth"  # one <task-id>.yaml per suite task
+LABELS_DIR = REPO_ROOT / "evals" / "labels"  # <suite-id>/labels.jsonl: human claim labels
+JUDGE_TEMPERATURE = 0.0  # the judge should give the same verdict for the same input
+# Groq's free tier allows 8K tokens per minute per model, and a request above that is refused
+# outright, so a judge prompt stays well below it: snippets are cut and a bigger prompt is skipped.
+JUDGE_SNIPPET_CHARS = 400
+JUDGE_MAX_PROMPT_TOKENS = 5_500
+JUDGE_OUTPUT_TOKENS = 1_500  # pre-flight allowance for one judge reply
+# Purpose-aware vs generic: the pair of configs the pairwise judge compares (task x repeat).
+PAIRWISE_CONFIGS = ("purpose_aware", "generic")
+
 # Key-shaped strings the privacy gate refuses to commit (kind -> regex). Bare prefixes would
 # match ordinary words ("risk-", "task-"), so each pattern needs a key-length run of characters.
 SECRET_PATTERNS: dict[str, str] = {
