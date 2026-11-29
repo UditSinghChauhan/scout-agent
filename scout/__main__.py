@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Annotated, Any
 
+import click
 import typer
 from rich.console import Console
 from rich.markdown import Markdown
@@ -23,13 +24,15 @@ from rich.table import Table
 
 from scout.agent.orchestrator import Orchestrator
 from scout.cassette import CASSETTE_FILE, CassetteError, CassetteMissError, cassette_mode
-from scout.config import QUOTA_SKIP_RATIO, ROUTES, load_settings
+from scout.config import ABLATION_CHOICES, QUOTA_SKIP_RATIO, load_settings, route_labels
 from scout.eval import collect, load_tasks, render, write_results
 from scout.events import Event, RunRecorder, load_trace
 from scout.insights import apply_feedback, insights_tables
 from scout.memory.store import MemoryStore, reset_memory
 from scout.quota import QuotaLedger
 from scout.session import recording_orchestrator, replay_orchestrator, report_diff
+from scout.suite import SuiteError, SuiteOutcome, SuiteRunner, load_suite
+from scout.suite_report import render_suite_report, write_report
 from scout.ui.viewmodel import wait_line
 
 app = typer.Typer(add_completion=False, help="Scout: purpose-aware company research agent.")
@@ -168,6 +171,27 @@ def run(
         bool,
         typer.Option("--record", help="Record a cassette for `scout replay-run` (local only)."),
     ] = False,
+    playbook: Annotated[
+        str | None,
+        typer.Option(
+            click_type=click.Choice(ABLATION_CHOICES["playbook"]),
+            help="Ablation: 'generic' gives every stage the general playbook.",
+        ),
+    ] = None,
+    critic: Annotated[
+        str | None,
+        typer.Option(
+            click_type=click.Choice(ABLATION_CHOICES["critic"]),
+            help="Ablation: 'off' skips the critic.",
+        ),
+    ] = None,
+    lessons: Annotated[
+        str | None,
+        typer.Option(
+            click_type=click.Choice(ABLATION_CHOICES["lessons"]),
+            help="Ablation: 'off' neither recalls nor learns lessons.",
+        ),
+    ] = None,
 ) -> None:
     """Research a company for a purpose and write a cited brief to runs/<run_id>/."""
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
@@ -179,7 +203,10 @@ def run(
     if mode == "replay":
         console.print("[red]SCOUT_CASSETTE=replay: use `scout replay-run <run_dir>` instead.[/]")
         raise typer.Exit(1)
-    overrides: dict[str, int] = {}
+    overrides: dict[str, int | str] = {}
+    for name, value in (("playbook", playbook), ("critic", critic), ("lessons", lessons)):
+        if value is not None:
+            overrides[name] = value
     if max_tool_calls is not None:
         overrides["max_tool_calls"] = max_tool_calls
     if max_llm_calls is not None:
@@ -254,7 +281,7 @@ def quota() -> None:
     """Show today's requests and tokens per model against its free daily cap."""
     settings = load_settings()
     ledger = QuotaLedger.open(settings.db_path)
-    labels = list(dict.fromkeys(c.label for tier in ROUTES.values() for c in tier))
+    labels = route_labels()
     table = Table(title="Daily quota (free tier)")
     for column in ("Model", "Quota day", "Requests", "Tokens", "Used", "Resets"):
         table.add_column(column)
@@ -341,8 +368,13 @@ def reset(
     console.print(f"Removed: {', '.join(removed) or 'nothing (already clean)'}")
 
 
-@app.command("eval")
+eval_app = typer.Typer(help="Score recorded runs, or run the eval suite.")
+app.add_typer(eval_app, name="eval")
+
+
+@eval_app.callback(invoke_without_command=True)
 def eval_cmd(
+    ctx: typer.Context,
     from_runs: Annotated[
         bool,
         typer.Option("--from-runs", help="Score committed runs in examples/ (and dev-runs/)."),
@@ -358,6 +390,8 @@ def eval_cmd(
     ] = False,
 ) -> None:
     """Print eval results for recorded runs (examples/ and examples/dev-runs/), or run live."""
+    if ctx.invoked_subcommand is not None:
+        return  # `scout eval suite ...`: the subcommand does the work
     settings = load_settings()
     if live is None and not from_runs:
         raise typer.BadParameter("use --from-runs or --live <tasks.yaml>")
@@ -383,6 +417,84 @@ def eval_cmd(
         console.print(f"[red]{exc}[/]")
         raise typer.Exit(1) from exc
     console.print(f"Scored {len(rows)} runs -> {out}")
+
+
+@eval_app.command("suite")
+def eval_suite(
+    suite_file: Annotated[Path, typer.Argument(help="Suite YAML, e.g. evals/suite.yaml.")],
+    only: Annotated[str | None, typer.Option(help="Run only this config's runs.")] = None,
+    frozen_cache: Annotated[
+        bool,
+        typer.Option(
+            "--frozen-cache",
+            help="One search/fetch cache for the suite's whole life: every config sees the "
+            "same web content.",
+        ),
+    ] = False,
+) -> None:
+    """Run the eval suite with real quota, resuming where it stopped (finished runs are skipped).
+
+    Before each run a pre-flight check estimates its cost; when today's quota cannot cover it the
+    suite stops and says when the quota resets.
+    """
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    settings = load_settings()
+    try:
+        spec = load_suite(suite_file)
+        runner = SuiteRunner(
+            spec,
+            settings,
+            frozen_cache=frozen_cache,
+            only=only,
+            listener=_print_wait,
+            notify=lambda message: console.print(f"[dim]{message}[/]"),
+        )
+        outcome = runner.run()
+    except SuiteError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1) from exc
+    _print_outcome(outcome, runner.paths.results)
+
+
+@eval_app.command("report")
+def eval_report(
+    suite_dir: Annotated[Path, typer.Argument(help="Suite results, e.g. examples/evals/<id>.")],
+    out: Annotated[
+        Path | None, typer.Option(help="Write the report to this file instead of stdout.")
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Allow --out to replace an existing file.")
+    ] = False,
+) -> None:
+    """Deterministic Markdown report of a suite: medians and ranges per config × task, pairs."""
+    try:
+        text = render_suite_report(suite_dir)
+    except SuiteError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1) from exc
+    if out is None:
+        sys.stdout.write(text)  # plain text: Rich would wrap and interpret markup
+        return
+    try:
+        write_report(text, out, force=force)
+    except FileExistsError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1) from exc
+    console.print(f"Report -> {out}")
+
+
+def _print_outcome(outcome: SuiteOutcome, results: Path) -> None:
+    """Summarise a suite invocation: progress, and why and until when it paused."""
+    ran = len(outcome.ran)
+    console.print(f"[bold]{outcome.done}/{outcome.total} runs done[/] ({ran} this time)")
+    if outcome.skipped:
+        console.print(f"[yellow]Skipped (cold run missing):[/] {', '.join(outcome.skipped)}")
+    if outcome.paused:
+        console.print(f"[yellow]Paused:[/] {outcome.paused}")
+        for provider, at in outcome.resets.items():
+            console.print(f"  {provider} quota resets {at.astimezone():%Y-%m-%d %H:%M %Z}")
+        console.print("Re-run the same command after the reset to continue.")
+    console.print(f"[dim]Results: {results} (report: python -m scout eval report {results})[/]")
 
 
 @app.command()

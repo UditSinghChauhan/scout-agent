@@ -130,6 +130,23 @@ class QuotaLedger:
             out.append(self.usage(provider, model))
         return out
 
+    def headroom(self, labels: Iterable[str], ratio: float = QUOTA_SKIP_RATIO) -> tuple[int, int]:
+        """(requests, tokens) the models can still serve today before ``ratio`` of their caps.
+
+        Conservative: a model already at ``ratio`` adds nothing, and an unknown cap adds nothing
+        to that dimension (the model may stop answering at any time).
+        """
+        requests = tokens = 0
+        for usage in self.today(labels):
+            fraction = usage.fraction
+            if fraction is not None and fraction >= ratio:
+                continue
+            if usage.request_cap:
+                requests += max(0, int(usage.request_cap * ratio) - usage.requests)
+            if usage.token_cap:
+                tokens += max(0, int(usage.token_cap * ratio) - usage.tokens)
+        return requests, tokens
+
     # --- writes --------------------------------------------------------------------------
 
     def _write(self, sql: str, args: tuple[object, ...]) -> None:

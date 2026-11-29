@@ -33,10 +33,19 @@ class FakeRequest:
 
 
 class FakeLLM:
-    """Scripted ChatBackend. Each call consumes the next script item."""
+    """Scripted ChatBackend. Each call consumes the next script item.
 
-    def __init__(self, script: Sequence[ScriptItem] = ()) -> None:
+    With a ``responder``, calls made once the script is used up are answered by
+    ``responder(request)`` instead (e.g. by stage, from the prompt), for runs too long to script.
+    """
+
+    def __init__(
+        self,
+        script: Sequence[ScriptItem] = (),
+        responder: Callable[[FakeRequest], ScriptItem] | None = None,
+    ) -> None:
         self.script: list[ScriptItem] = list(script)
+        self.responder = responder
         self.requests: list[FakeRequest] = []
         self.sleeps: list[float] = []
 
@@ -57,9 +66,12 @@ class FakeLLM:
         """Record the request and return (or raise) the next scripted item."""
         request = FakeRequest(model, [dict(m) for m in messages], json_mode, temperature, tier)
         self.requests.append(request)
-        if not self.script:
+        if self.script:
+            item = self.script.pop(0)
+        elif self.responder is not None:
+            item = self.responder(request)
+        else:
             raise AssertionError("FakeLLM script exhausted")
-        item = self.script.pop(0)
         if isinstance(item, Exception):
             raise item
         text = _to_text(item)

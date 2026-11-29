@@ -182,6 +182,17 @@ Across these 11 runs the verifier flagged 22 claims (missing citations or number
 
 These runs predate the snippet provenance check (`17e8102`): 4 were recorded at `d22837f`, and the 7 earlier ones predate commit recording (not recorded); fresh measurements come in the eval PR. 2 dev runs excluded: they cite personal profile pages, recorded before the personal-data guard existed.
 
+### Ablation suite
+
+[`evals/suite.yaml`](evals/suite.yaml) is a 42-run paired design on free-tier quota: the 3 tasks × 3 repeats as cold `purpose_aware` runs on fresh memory, each followed by a warm `purpose_aware` and a warm `no_lessons` run that start from copies of its finished memory database, plus standalone `generic` (general playbook for every stage) and `no_critic` runs. Generation uses only the listed models (Qwen stays free to judge).
+
+```bash
+python -m scout eval suite evals/suite.yaml --frozen-cache   # real quota; re-run to resume
+python -m scout eval report examples/evals/ablation-v1       # deterministic Markdown, no scoring
+```
+
+Finished runs are kept in `examples/evals/<suite>/manifest.json` and skipped on the next invocation. Before each run, a pre-flight check compares the median cost of past runs with today's quota headroom, and stops cleanly with the reset time if the quota can't cover it. `--frozen-cache` shares one search and fetch cache across the whole suite, so every config sees the same web content. Each run's trace, report and metrics are committed under `examples/evals/<suite>/<config>/<task>/<rep>/` unless a privacy gate finds a key-shaped string or a personal-profile URL. Cassettes and memory databases stay local in `runs/evals/`. The ablation switches also work on single runs: `SCOUT_PLAYBOOK=generic`, `SCOUT_CRITIC=off`, `SCOUT_LESSONS=off` (or `scout run --playbook/--critic/--lessons`).
+
 Run 2 vs run 4 in the Insights tab (recorded runs, no database needed):
 
 ![Insights with run comparison](docs/img/insights.png)

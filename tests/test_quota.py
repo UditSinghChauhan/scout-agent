@@ -313,3 +313,44 @@ def test_every_model_at_cap_from_the_start_stops_with_quota(tmp_path: Path) -> N
     assert final["metrics"]["budget_reason"] == "quota"
     assert final["metrics"]["llm_calls"] == 0
     assert led.usage("groq", "model-a").requests == 10
+
+
+# --- headroom (eval suite pre-flight) ------------------------------------------------------------
+
+
+def test_headroom_sums_known_caps_below_the_skip_ratio(tmp_path: Path) -> None:
+    c = Candidate("gemini", "model-c")
+    caps = {A.label: (100, 10_000), B.label: (20, None), c.label: (None, None)}
+    led = ledger(tmp_path, caps)
+    seed(led, A, 10, 2_000)
+    # A: 90 - 10 requests, 9000 - 2000 tokens. B: 18 requests, unknown tokens add nothing.
+    # C has no known cap and adds nothing at all.
+    assert led.headroom([A.label, B.label, c.label]) == (80 + 18, 7_000)
+    seed(led, B, 18)  # B now at 90%: skipped by the router, so it adds no headroom
+    assert led.headroom([A.label, B.label]) == (80, 7_000)
+    assert led.headroom([A.label], ratio=1.0) == (90, 8_000)
+
+
+# --- generation-model allow-list -----------------------------------------------------------------
+
+
+def test_router_allow_list_restricts_every_tier() -> None:
+    settings = Settings(groq_api_key="g", gemini_api_key="m")
+    models = ["groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b", "gemini/gemini-3.8-flash"]
+    router_ = RouterBackend.from_settings(settings, models=models)
+    for tier in ("smart", "fast"):
+        labels = [c.label for c in router_.routes[tier]]
+        assert sorted(labels) == sorted(models)
+        assert "groq/qwen/qwen3.8-27b" not in labels
+    assert [c.label for c in router_.routes["smart"]][0] == "groq/openai/gpt-oss-120b"
+    assert set(router_.backends) == set(models)
+    full = RouterBackend.from_settings(settings)
+    assert "groq/qwen/qwen3.8-27b" in [c.label for c in full.routes["fast"]]
+
+
+def test_router_allow_list_rejects_unknown_models() -> None:
+    settings = Settings(groq_api_key="g")
+    with pytest.raises(ValueError, match="known models"):
+        RouterBackend.from_settings(settings, models=["groq/llama-9"])
+    with pytest.raises(ValueError):
+        RouterBackend.from_settings(settings, models=[])

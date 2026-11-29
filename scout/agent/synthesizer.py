@@ -58,9 +58,12 @@ def synthesize(
         Brief,
         include_schema=False,
     )
-    score = normalize_score(task.purpose_type, brief.score, brief.score_reasons)
+    # The playbook decides the brief's purpose and score (the general one has none), so a run
+    # with playbook=generic never publishes a purpose score the model was not asked for.
+    purpose = playbook.purpose_type
+    score = normalize_score(purpose, brief.score, brief.score_reasons)
     return brief.model_copy(
-        update={"purpose_type": task.purpose_type, "budget_note": budget_note, "score": score}
+        update={"purpose_type": purpose, "budget_note": budget_note, "score": score}
     )
 
 
@@ -71,7 +74,7 @@ def fallback_brief(
     claims = [Claim(text=e.claim, evidence_ids=[e.id]) for e in ledger.items]
     return Brief(
         title=f"{' and '.join(task.targets)}: verified facts",
-        purpose_type=task.purpose_type,
+        purpose_type=playbook.purpose_type,
         sections=[Section(title="Key facts", claims=claims)],
         unknowns=[f"Not written this time: {', '.join(playbook.sections)}."],
         budget_note=budget_note,

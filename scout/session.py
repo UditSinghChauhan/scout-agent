@@ -30,6 +30,7 @@ from scout.cassette import (
 from scout.config import Settings, git_commit
 from scout.llm import LLM, ChatBackend, make_backend
 from scout.memory.store import MemoryStore, now_utc
+from scout.tools.cache import DiskCache
 from scout.tools.registry import build_registry
 from scout.tools.web_search import SearchProvider
 
@@ -73,11 +74,13 @@ def recording_orchestrator(
     fetcher: Callable[[str], str] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    cache: DiskCache | None = None,
 ) -> tuple[Orchestrator, Cassette]:
     """A live orchestrator whose LLM, search, fetch and clock are recorded to a new cassette.
 
     ``live``, ``search_providers``, ``fetcher``, ``sleep`` and ``clock`` default to the real
-    ones; tests inject fakes. The caller owns the cassette: use it as a context manager.
+    ones; tests inject fakes. ``cache`` replaces the default disk cache (the eval suite's frozen
+    one). The caller owns the cassette: use it as a context manager.
     """
     run_id = new_run_id()
     run_dir = settings.runs_dir / run_id
@@ -111,6 +114,7 @@ def recording_orchestrator(
         settings,
         search_providers,
         fetcher,
+        cache=cache,
         store=store,
         cassette=cassette,
         now=lambda: started_at,

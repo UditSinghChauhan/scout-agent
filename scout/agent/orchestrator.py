@@ -188,7 +188,11 @@ class Orchestrator:
             yield self._event("intake", "error", {"message": f"Intake failed: {exc}"})
             return
         yield from self._notices("intake")
-        state.playbook = get_playbook(state.task.purpose_type)
+        state.playbook = self._playbook_for(state.task)
+
+    def _playbook_for(self, task: Task) -> Playbook:
+        """The task's purpose playbook, or the general one for the whole run (playbook=generic)."""
+        return get_playbook("general" if self.settings.playbook == "generic" else task.purpose_type)
 
     def _recall(self, state: RunState) -> Iterator[Event]:
         """Load fresh facts for the targets, the top lessons for the purpose and source scores."""
@@ -196,7 +200,7 @@ class Orchestrator:
         if state.task is None:
             raise OrchestratorStateError("recall needs a task")
         s = self.settings
-        playbook = state.playbook or get_playbook(state.task.purpose_type)
+        playbook = state.playbook or self._playbook_for(state.task)
         relevance = " ".join([state.goal, *playbook.research_hints])
         fresh: list[Fact] = []
         stale: list[Fact] = []
@@ -212,11 +216,16 @@ class Orchestrator:
             )
             fresh += f
             stale += st
-        lessons = [
-            lesson
-            for lesson in self.store.lessons(state.task.purpose_type)
-            if not violates_contact_policy(lesson.text)
-        ][: s.lessons_top_n]
+        # Lessons are kept per playbook purpose (the task's purpose unless playbook=generic).
+        lessons = (
+            [
+                lesson
+                for lesson in self.store.lessons(playbook.purpose_type)
+                if not violates_contact_policy(lesson.text)
+            ][: s.lessons_top_n]
+            if s.lessons == "on"
+            else []
+        )
         self.store.mark_used(lesson.id for lesson in lessons if lesson.id is not None)
         state.memory = MemoryContext(
             fresh_facts=fresh,
@@ -262,6 +271,7 @@ class Orchestrator:
             "plan_created",
             {
                 "purpose_type": state.task.purpose_type,
+                "playbook": state.playbook.purpose_type,
                 "steps": [s.model_dump() for s in state.plan.steps],
                 "lessons": [
                     {"id": lesson.id, "text": lesson.text} for lesson in state.memory.lessons
@@ -381,9 +391,17 @@ class Orchestrator:
     def _critique(
         self, state: RunState, step: Step, result: StepResult
     ) -> Generator[Event, None, Critique | None]:
-        """Ask the critic for a verdict; None when the budget leaves no room for it."""
+        """Ask the critic for a verdict; None when the budget leaves no room for it.
+
+        With critic=off there is no call and no event: the step counts as complete.
+        """
         if state.playbook is None:
             raise OrchestratorStateError("critique needs a playbook")
+        if self.settings.critic == "off":
+            state.step_log.append(
+                {"step_id": step.id, "question": step.question, "verdict": "not critiqued"}
+            )
+            return None
         if not self.budget.llm_available():
             return None
         try:
@@ -523,20 +541,25 @@ class Orchestrator:
         )
 
     def _reflect(self, state: RunState) -> Iterator[Event]:
-        """Persist verified facts and source ratings, then learn lessons (one LLM call)."""
+        """Persist verified facts and source ratings, then learn lessons (one LLM call).
+
+        With lessons=off the lesson step (the reflector call) is skipped.
+        """
         state.stage = "reflect"
-        if state.task is None or state.brief is None:
-            raise OrchestratorStateError("reflect needs a task and a brief")
+        if state.task is None or state.brief is None or state.playbook is None:
+            raise OrchestratorStateError("reflect needs a task, a playbook and a brief")
         self._persist_facts(state)
         for critique in state.critiques:
             for url, rating in critique.source_ratings.items():
                 self.store.rate_source(url, rating == "useful")
-        if self.llm.usage.llm_calls >= self.settings.max_llm_calls:
+        out_of_calls = self.llm.usage.llm_calls >= self.settings.max_llm_calls
+        if self.settings.lessons == "off" or out_of_calls:
             return
+        purpose = state.playbook.purpose_type
         try:
             reflection = reflect(
                 self.llm,
-                state.task.purpose_type,
+                purpose,
                 self._run_summary(state),
                 state.memory.lessons,
                 self.settings.reflector_max_lessons,
@@ -560,7 +583,7 @@ class Orchestrator:
             )
         for text in reflection.lessons:
             lesson, merged = self.store.add_or_merge_lesson(
-                state.task.purpose_type, text, self.settings.lesson_merge_overlap
+                purpose, text, self.settings.lesson_merge_overlap
             )
             yield self._event(
                 "reflect",
@@ -661,6 +684,7 @@ class Orchestrator:
             "evidence_items": len(state.ledger.items),
             "budget_reason": self.budget.exhausted_reason,
             "injected_lessons": [lesson.id for lesson in state.memory.lessons],
+            "ablations": self.settings.ablations,
             "git_commit": git_commit(),
         }
         if state.task is not None:

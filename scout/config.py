@@ -18,6 +18,13 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
+# Allowed values of each ablation switch; the first one is the default (Scout as shipped).
+ABLATION_CHOICES: dict[str, tuple[str, ...]] = {
+    "playbook": ("purpose", "generic"),
+    "critic": ("on", "off"),
+    "lessons": ("on", "off"),
+}
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -100,10 +107,33 @@ class Settings:
     reflector_max_lessons: int = 3
     reflector_max_words: int = 25
 
+    # Ablation switches (eval suite). The defaults are Scout as shipped.
+    # playbook "generic": intake still classifies the purpose, but every stage gets the general
+    # playbook (planner hints, critic purpose, brief sections, no score).
+    playbook: str = "purpose"
+    critic: str = "on"  # "off": no critic call; every executed step counts as complete
+    lessons: str = "on"  # "off": no lessons recalled into the planner, no reflector call
+
     # Paths.
     data_dir: Path = REPO_ROOT / "data"
     runs_dir: Path = REPO_ROOT / "runs"
     examples_dir: Path = REPO_ROOT / "examples"  # committed real runs, replayable with no key
+
+    def __post_init__(self) -> None:
+        """Normalise and validate the ablation switches (a typo must fail, not mean "off")."""
+        for name, allowed in ABLATION_CHOICES.items():
+            value = str(getattr(self, name)).strip().lower()
+            if value not in allowed:
+                raise ValueError(
+                    f"Invalid value for {env_name(name)}: {getattr(self, name)!r} "
+                    f"(expected one of {', '.join(allowed)})"
+                )
+            object.__setattr__(self, name, value)
+
+    @property
+    def ablations(self) -> dict[str, str]:
+        """The ablation switches of this configuration."""
+        return {name: getattr(self, name) for name in ABLATION_CHOICES}
 
     @property
     def fast_model(self) -> str:
@@ -312,6 +342,28 @@ DAILY_CAPS: dict[str, tuple[int | None, int | None]] = {
 
 QUOTA_SKIP_RATIO = 0.9  # intake, plan, execute, critic: skip a model at 90% of its daily cap
 QUOTA_FINAL_RATIO = 1.0  # synthesis, verify, reflect may use the last 10% to finish the brief
+
+
+# --- Eval suite (scout/suite.py). ---
+
+# Pre-flight estimate when no past run exists: (LLM requests, tokens) per run, the medians of the
+# 11 committed runs in examples/ and examples/dev-runs/ at 3616262 (30 calls, 38,190 tokens).
+DEFAULT_RUN_COST = (30, 38_190)
+
+# Key-shaped strings the privacy gate refuses to commit (kind -> regex). Bare prefixes would
+# match ordinary words ("risk-", "task-"), so each pattern needs a key-length run of characters.
+SECRET_PATTERNS: dict[str, str] = {
+    "Groq API key": r"gsk_[A-Za-z0-9]{20,}",
+    "Google API key": r"AIza[0-9A-Za-z_-]{30,}",
+    "Google API key (new format)": r"(?<![A-Za-z0-9])AQ\.[A-Za-z0-9_-]{30,}",
+    "Tavily API key": r"tvly-[A-Za-z0-9_-]{16,}",
+    "secret key": r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}",
+}
+
+
+def route_labels() -> list[str]:
+    """Every candidate label in ROUTES, in first-seen order (e.g. ``groq/openai/gpt-oss-120b``)."""
+    return list(dict.fromkeys(c.label for tier in ROUTES.values() for c in tier))
 
 
 def _host(url: str) -> str:
