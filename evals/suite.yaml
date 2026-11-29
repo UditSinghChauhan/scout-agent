@@ -2,8 +2,8 @@
 # manually and re-run the same command to resume (finished runs are skipped):
 #   python -m scout eval suite evals/suite.yaml --frozen-cache
 #   python -m scout eval report examples/evals/ablation-v1
-# Changing anything below (or the temperature or budgets in .env) after the first run needs a new
-# `id`: a resumed suite never mixes definitions.
+# Changing anything below except `scoring` (or the temperature or budgets in .env) after the first
+# run needs a new `id`: a resumed suite never mixes definitions.
 id: ablation-v1
 repeats: 3
 
@@ -46,3 +46,8 @@ configs:
     memory: fresh
     ablations: {critic: "off"}
     repeats: 2
+
+# Scoring the saved briefs afterwards (python -m scout eval judge / label / score). Not part of
+# the run definition: changing it never needs a new `id`. The judge must not be a generation model.
+scoring:
+  judge_model: groq/qwen/qwen3.8-27b
