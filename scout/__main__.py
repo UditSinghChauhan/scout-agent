@@ -32,6 +32,7 @@ from scout.memory.store import MemoryStore, reset_memory
 from scout.quota import QuotaLedger
 from scout.session import recording_orchestrator, replay_orchestrator, report_diff
 from scout.suite import SuiteError, SuiteOutcome, SuiteRunner, load_suite
+from scout.suite_report import render_suite_report, write_report
 from scout.ui.viewmodel import wait_line
 
 app = typer.Typer(add_completion=False, help="Scout: purpose-aware company research agent.")
@@ -455,6 +456,33 @@ def eval_suite(
     _print_outcome(outcome, runner.paths.results)
 
 
+@eval_app.command("report")
+def eval_report(
+    suite_dir: Annotated[Path, typer.Argument(help="Suite results, e.g. examples/evals/<id>.")],
+    out: Annotated[
+        Path | None, typer.Option(help="Write the report to this file instead of stdout.")
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Allow --out to replace an existing file.")
+    ] = False,
+) -> None:
+    """Deterministic Markdown report of a suite: medians and ranges per config × task, pairs."""
+    try:
+        text = render_suite_report(suite_dir)
+    except SuiteError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1) from exc
+    if out is None:
+        sys.stdout.write(text)  # plain text: Rich would wrap and interpret markup
+        return
+    try:
+        write_report(text, out, force=force)
+    except FileExistsError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1) from exc
+    console.print(f"Report -> {out}")
+
+
 def _print_outcome(outcome: SuiteOutcome, results: Path) -> None:
     """Summarise a suite invocation: progress, and why and until when it paused."""
     ran = len(outcome.ran)
@@ -466,7 +494,7 @@ def _print_outcome(outcome: SuiteOutcome, results: Path) -> None:
         for provider, at in outcome.resets.items():
             console.print(f"  {provider} quota resets {at.astimezone():%Y-%m-%d %H:%M %Z}")
         console.print("Re-run the same command after the reset to continue.")
-    console.print(f"[dim]Results: {results}[/]")
+    console.print(f"[dim]Results: {results} (report: python -m scout eval report {results})[/]")
 
 
 @app.command()

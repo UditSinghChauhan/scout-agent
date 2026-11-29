@@ -255,10 +255,13 @@ class Manifest(BaseModel):
     discarded_for_quota: dict[str, int] = Field(default_factory=dict)
 
     def save(self, path: Path) -> None:
-        """Write atomically (temp file + rename), with stable key order."""
+        """Write atomically (temp file + rename).
+
+        Keys keep model order (not sorted): the order of ``spec.configs`` is the schedule order.
+        """
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".json.tmp")
-        text = json.dumps(self.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+        text = json.dumps(self.model_dump(mode="json"), indent=2) + "\n"
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
 
