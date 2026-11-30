@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # typer 0.29 dropped Option(click_type=...), which `scout run` uses (see pyproject.toml).
+      - dependency-name: "typer"
+        versions: [">=0.29"]
     groups:
       python-deps:
         patterns: ["*"]
