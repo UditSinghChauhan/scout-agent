@@ -6,3 +6,38 @@ toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false
+
+# One accent (#0A6CDA) across both modes; the viewer's system setting picks light or dark.
+# Status chips, the stage stepper and the trust panel take their colours from
+# scout/ui/chips.py (contrast-tested) and their layout from scout/ui/theme.css.
+[theme]
+font = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif"
+headingFont = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif"
+codeFont = "'SF Mono', ui-monospace, Menlo, Consolas, monospace"
+baseFontSize = 15
+headingFontSizes = ["2rem", "1.5rem", "1.25rem", "1.0625rem", "0.9375rem", "0.875rem"]
+headingFontWeights = [650, 650, 600, 600, 600, 600]
+metricValueFontSize = "1.625rem"
+metricValueFontWeight = 600
+codeFontSize = "0.8125rem"
+baseRadius = "10px"
+buttonRadius = "999px"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#0A6CDA"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F5F5F7"
+textColor = "#1D1D1F"
+linkColor = "#0A5FC2"
+borderColor = "#E3E3E8"
+codeBackgroundColor = "#F2F2F5"
+
+[theme.dark]
+primaryColor = "#0A6CDA"
+backgroundColor = "#111214"
+secondaryBackgroundColor = "#1C1D21"
+textColor = "#F5F5F7"
+linkColor = "#6CB0FF"
+borderColor = "#2C2E33"
+codeBackgroundColor = "#1C1D21"

@@ -6,11 +6,12 @@ Replay mode is the default and makes no LLM or network calls.
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 import time
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any
 
 import pandas as pd
 import streamlit as st
@@ -30,6 +31,7 @@ from scout.events import RunRecorder
 from scout.insights import apply_feedback
 from scout.memory.store import MemoryStore, reset_memory, score
 from scout.playbooks import purpose_label
+from scout.ui.chips import chip_html, status_chip, style_for, stylesheet
 from scout.ui.recorded import (
     RecordedRun,
     recorded_dev_runs,
@@ -58,21 +60,6 @@ HERO_GOALS = (
     "Prep me for an SDE intern interview at Zoho.",
     _PITCH.format("Freshworks"),
 )
-BadgeColor = Literal[
-    "red", "orange", "yellow", "blue", "green", "violet", "gray", "grey", "primary"
-]
-STATUS_COLORS: dict[str, BadgeColor] = {
-    "pending": "gray",
-    "running": "blue",
-    "done": "green",
-    "from memory": "violet",
-    "retried": "orange",
-    "unknown": "yellow",
-    "skipped (budget)": "gray",
-    "not reached": "gray",
-    "error": "red",
-    "n/a": "gray",
-}
 ENTRY_ICONS = {
     "thought": "💭",
     "tool": "🔧",
@@ -180,6 +167,15 @@ def provider_lines(cfg: Settings) -> list[str]:
     ]
 
 
+def inject_styles() -> None:
+    """Load the scoped stylesheet once per rerun (pinned to the viewer's chosen theme if known)."""
+    try:
+        scheme = st.context.theme.type
+    except Exception:  # noqa: BLE001 - no browser context (tests, bare mode)
+        scheme = None
+    st.html(f"<style>{stylesheet(scheme)}</style>")
+
+
 def friendly_error(where: str, exc: Exception) -> None:
     """Log the details, show a short message (never a stack trace)."""
     logger.exception("UI error in %s", where)
@@ -212,18 +208,12 @@ def render_recall(view: RunView) -> None:
 
 
 def render_stages(view: RunView) -> None:
-    """One chip per workflow stage."""
-    cols = st.columns(len(view.stages))
-    for col, (name, status) in zip(cols, view.stages.items(), strict=True):
-        with col:
-            st.badge(f"{name}: {status}", color=STATUS_COLORS.get(status, "gray"))
-
-
-def step_label(step: StepView) -> str:
-    """Plan row text."""
-    tag = " · added by replan" if step.replanned else ""
-    facts = f" · facts {step.fact_ids}" if step.status == "from memory" and step.fact_ids else ""
-    return f"**{step.id}.** {escape_md(step.question)}{tag}{facts}"
+    """One chip per workflow stage: its name and status in words, plus a glyph."""
+    chips = []
+    for name, status in view.stages.items():
+        style = style_for(status)
+        chips.append(chip_html(f"{name}: {style.text}", style.tone, style.glyph))
+    st.markdown(" ".join(chips), unsafe_allow_html=True)
 
 
 def render_plan(view: RunView) -> None:
@@ -232,14 +222,20 @@ def render_plan(view: RunView) -> None:
     if not view.steps:
         st.caption("Waiting for the plan…")
     for step in view.steps:
-        chip, text = st.columns([1.8, 6])
-        with chip:
-            st.badge(step.status, color=STATUS_COLORS.get(step.status, "gray"))
-        with text:
-            if step.replanned:
-                st.warning(step_label(step), icon="➕")
-            else:
-                st.markdown(step_label(step))
+        st.markdown(step_row(step), unsafe_allow_html=True)
+
+
+def step_row(step: StepView) -> str:
+    """One plan row: an accessible status chip, then the step text (all trace text escaped)."""
+    tag = status_chip(step.status_path)
+    if step.replanned:
+        tag += " " + chip_html("added by replan", "info", "+")
+    facts = f" · facts {step.fact_ids}" if step.status == "from memory" and step.fact_ids else ""
+    text = f"<strong>{step.id}.</strong> {html.escape(step.question)}{html.escape(facts)}"
+    return (
+        f'<div class="scout-step"><span class="scout-step__chip">{tag}</span>'
+        f'<span class="scout-step__text">{text}</span></div>'
+    )
 
 
 def render_entries(entries: list[TraceEntry]) -> None:
@@ -680,7 +676,9 @@ def sidebar(cfg: Settings) -> tuple[str, SavedRun | None, float]:
                 "Recorded run", runs, format_func=lambda r: r.label, key="run"
             )
             st.sidebar.caption(picked.caption)
-            st.sidebar.badge(f"REPLAY · {picked.run_id}", color="orange", icon="🔁")
+            st.sidebar.markdown(
+                chip_html(f"Replay · {picked.run_id}", "info", "↻"), unsafe_allow_html=True
+            )
         delay = st.sidebar.slider(
             "Replay speed (seconds per event)", 0.0, 0.5, 0.0, 0.05, key="delay"
         )
@@ -709,6 +707,7 @@ def sidebar(cfg: Settings) -> tuple[str, SavedRun | None, float]:
 def main() -> None:
     """Build the page."""
     st.set_page_config(page_title="Scout", page_icon="🔭", layout="wide")
+    inject_styles()
     try:
         cfg = settings()
         mode, picked, delay = sidebar(cfg)
