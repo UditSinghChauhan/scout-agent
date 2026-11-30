@@ -6,14 +6,17 @@ Replay mode is the default and makes no LLM or network calls.
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 import time
-from collections.abc import Callable
-from typing import Any, Literal
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import streamlit as st
+from pydantic import ValidationError
 
 from scout.agent.orchestrator import Orchestrator
 from scout.agent.synthesizer import escape_md, presentable, render_parts
@@ -26,10 +29,11 @@ from scout.config import (
     provider_key,
     router_enabled,
 )
-from scout.events import RunRecorder
+from scout.events import Event, RunRecorder, load_trace
 from scout.insights import apply_feedback
 from scout.memory.store import MemoryStore, reset_memory, score
 from scout.playbooks import purpose_label
+from scout.ui.chips import chip_html, status_chip, style_for, stylesheet
 from scout.ui.recorded import (
     RecordedRun,
     recorded_dev_runs,
@@ -38,6 +42,19 @@ from scout.ui.recorded import (
     recorded_sources,
 )
 from scout.ui.runs import SavedRun, list_runs, load_events
+from scout.ui.showcase import (
+    PROVENANCE_COMMIT,
+    PROVENANCE_MARKER,
+    Citation,
+    RunSummary,
+    claim_badge,
+    hero_run,
+    metric_groups,
+    provenance_checked,
+    run_metrics,
+    summarize_view,
+    trust_rows,
+)
 from scout.ui.viewmodel import (
     RunView,
     StepView,
@@ -58,21 +75,6 @@ HERO_GOALS = (
     "Prep me for an SDE intern interview at Zoho.",
     _PITCH.format("Freshworks"),
 )
-BadgeColor = Literal[
-    "red", "orange", "yellow", "blue", "green", "violet", "gray", "grey", "primary"
-]
-STATUS_COLORS: dict[str, BadgeColor] = {
-    "pending": "gray",
-    "running": "blue",
-    "done": "green",
-    "from memory": "violet",
-    "retried": "orange",
-    "unknown": "yellow",
-    "skipped (budget)": "gray",
-    "not reached": "gray",
-    "error": "red",
-    "n/a": "gray",
-}
 ENTRY_ICONS = {
     "thought": "💭",
     "tool": "🔧",
@@ -150,20 +152,6 @@ def demote(markdown: str) -> str:
     return re.sub(r"^(#{1,2}) ", lambda m: "#" * (len(m.group(1)) + 2) + " ", markdown, flags=re.M)
 
 
-def fmt_metric(label: str, value: Any) -> str:
-    """Readable metric values: 29,723 tokens, 56.4 s, 100%."""
-    if value is None:
-        return "–"
-    if label == "Seconds":
-        return f"{float(value):.1f} s"
-    if label == "Citation coverage":
-        pct = float(value)
-        return f"{pct:.0f}%" if pct == int(pct) else f"{pct:.1f}%"
-    if isinstance(value, int | float):
-        return f"{int(value):,}"
-    return str(value)
-
-
 def provider_lines(cfg: Settings) -> list[str]:
     """Configured providers and models (never keys)."""
     if router_enabled(cfg):
@@ -178,6 +166,15 @@ def provider_lines(cfg: Settings) -> list[str]:
         f"**single provider** {host}",
         f"models: {cfg.scout_model or '?'} / {cfg.fast_model or '?'}",
     ]
+
+
+def inject_styles() -> None:
+    """Load the scoped stylesheet once per rerun (pinned to the viewer's chosen theme if known)."""
+    try:
+        scheme = st.context.theme.type
+    except Exception:  # noqa: BLE001 - no browser context (tests, bare mode)
+        scheme = None
+    st.html(f"<style>{stylesheet(scheme)}</style>")
 
 
 def friendly_error(where: str, exc: Exception) -> None:
@@ -211,19 +208,40 @@ def render_recall(view: RunView) -> None:
         )
 
 
+def stepper_html(stages: dict[str, str]) -> str:
+    """The workflow as one connected stepper: a node, the stage name and its status in words."""
+    items = []
+    for name, status in stages.items():
+        style = style_for(status)
+        current = ' aria-current="step"' if status == "running" else ""
+        glyph = html.escape(style.glyph)
+        items.append(
+            f'<li class="scout-stepper__stage scout-stepper__stage--{style.tone}"{current}>'
+            f'<span class="scout-stepper__node" aria-hidden="true">{glyph}</span>'
+            f'<span class="scout-stepper__name">{html.escape(name.capitalize())}</span>'
+            f'<span class="scout-stepper__status">{html.escape(style.text)}</span></li>'
+        )
+    return f'<ol class="scout-stepper" aria-label="Workflow stages">{"".join(items)}</ol>'
+
+
 def render_stages(view: RunView) -> None:
-    """One chip per workflow stage."""
-    cols = st.columns(len(view.stages))
-    for col, (name, status) in zip(cols, view.stages.items(), strict=True):
-        with col:
-            st.badge(f"{name}: {status}", color=STATUS_COLORS.get(status, "gray"))
+    """The stage stepper."""
+    st.markdown(stepper_html(view.stages), unsafe_allow_html=True)
 
 
-def step_label(step: StepView) -> str:
-    """Plan row text."""
-    tag = " · added by replan" if step.replanned else ""
-    facts = f" · facts {step.fact_ids}" if step.status == "from memory" and step.fact_ids else ""
-    return f"**{step.id}.** {escape_md(step.question)}{tag}{facts}"
+def render_honesty(view: RunView) -> None:
+    """Say plainly when a run answered little: these runs are kept, labelled, never hidden."""
+    if not view.finished:
+        return
+    summary = summarize_view(view)
+    if summary.honest_failure:
+        label = chip_html("honest failure", "warn", "!")
+        st.markdown(
+            f"{label} Scout answered {summary.steps_done} of {summary.steps_total} planned steps "
+            f"and listed {summary.brief_unknowns} Unknowns instead of guessing. "
+            "Shown exactly as recorded.",
+            unsafe_allow_html=True,
+        )
 
 
 def render_plan(view: RunView) -> None:
@@ -232,14 +250,20 @@ def render_plan(view: RunView) -> None:
     if not view.steps:
         st.caption("Waiting for the plan…")
     for step in view.steps:
-        chip, text = st.columns([1.8, 6])
-        with chip:
-            st.badge(step.status, color=STATUS_COLORS.get(step.status, "gray"))
-        with text:
-            if step.replanned:
-                st.warning(step_label(step), icon="➕")
-            else:
-                st.markdown(step_label(step))
+        st.markdown(step_row(step), unsafe_allow_html=True)
+
+
+def step_row(step: StepView) -> str:
+    """One plan row: an accessible status chip, then the step text (all trace text escaped)."""
+    tag = status_chip(step.status_path)
+    if step.replanned:
+        tag += " " + chip_html("added by replan", "info", "+")
+    facts = f" · facts {step.fact_ids}" if step.status == "from memory" and step.fact_ids else ""
+    text = f"<strong>{step.id}.</strong> {html.escape(step.question)}{html.escape(facts)}"
+    return (
+        f'<div class="scout-step"><span class="scout-step__chip">{tag}</span>'
+        f'<span class="scout-step__text">{text}</span></div>'
+    )
 
 
 def render_entries(entries: list[TraceEntry]) -> None:
@@ -279,25 +303,19 @@ def render_trace(view: RunView) -> None:
             render_entries(view.run_entries)
 
 
-def render_metrics(view: RunView) -> None:
-    """Metrics row; the fixed-format score is the first and largest tile (omitted if none)."""
-    m = view.metrics
-    cells = [
-        ("Tool calls", m.get("tool_calls")),
-        ("LLM calls", m.get("llm_calls")),
-        ("Tokens", m.get("total_tokens")),
-        ("Seconds", m.get("latency_s")),
-        ("Citation coverage", m.get("citation_coverage", 0)),
-        ("Memory steps", m.get("memory_steps", 0)),
-        ("Provider switches", m.get("provider_switches", len(view.switches))),
-    ]
-    widths = ([2.2] if view.score else []) + [1] * len(cells)
-    cols = st.columns(widths)
-    if view.score:
-        cols[0].metric("Score", view.score, border=True)
-        cols = cols[1:]
-    for col, (label, value) in zip(cols, cells, strict=True):
-        col.metric(label, fmt_metric(label, value))
+def render_metrics(view: RunView, events: Sequence[Event]) -> None:
+    """Cost, Time and Trust: one bordered group each, values as ``scout eval`` derives them."""
+    groups = metric_groups(run_metrics(view, events))
+    for col, (title, cells) in zip(st.columns(len(groups)), groups.items(), strict=True):
+        with col.container(border=True):
+            st.markdown(
+                f'<p class="scout-group__title">{html.escape(title)}</p>', unsafe_allow_html=True
+            )
+            for sub, cell in zip(st.columns(len(cells)), cells, strict=True):
+                sub.metric(cell.label, cell.value, help=cell.help)
+    total = view.metrics.get("latency_s")
+    if total is not None:
+        st.caption(f"Wall clock {float(total):,.1f} s in total.")
 
 
 def _feedback_changed(
@@ -330,9 +348,11 @@ def render_brief(view: RunView, cfg: Settings, interactive: bool) -> None:
     if ready is None:  # very old traces: only the rendered report exists
         st.markdown(demote(linkify(escape_md(view.report_md))))
         return
+    brief, _ = ready
     parts = render_parts(*ready, view.run_id)
     link = citation_linker(parts.tail)
     st.markdown(demote(link(parts.header)))
+    render_verdict(view.score, brief.score_reasons, link(parts.takeaways))
     for i, (title, body) in enumerate(parts.sections):
         if interactive:
             thumbs, heading = st.columns([0.55, 9.45], vertical_alignment="center", gap="small")
@@ -354,10 +374,92 @@ def render_brief(view: RunView, cfg: Settings, interactive: bool) -> None:
         st.toast(message)
 
 
-def render_view(view: RunView, cfg: Settings, badge: str | None, interactive: bool) -> None:
+def render_verdict(score: str | None, reasons: Sequence[str], takeaways_md: str) -> None:
+    """The score, its reasons and the key takeaways, shown once, at the top of the brief."""
+    if not score and not takeaways_md:
+        return
+    with st.container(border=True):
+        st.markdown('<p class="scout-card__eyebrow">Verdict</p>', unsafe_allow_html=True)
+        if score:
+            st.markdown(
+                f'<div class="scout-card__score">{html.escape(score)}</div>',
+                unsafe_allow_html=True,
+            )
+            if reasons:
+                st.markdown("\n".join(f"- {escape_md(r)}" for r in reasons))
+        if takeaways_md:
+            st.markdown(takeaways_md)
+
+
+def safe_href(url: str) -> str | None:
+    """``url`` escaped for an href, or None unless it is http(s) (no ``javascript:`` links)."""
+    return html.escape(url, quote=True) if url.lower().startswith(("http://", "https://")) else None
+
+
+def citation_html(cite: Citation) -> str:
+    """One cited snippet with its source domain, link and trust badge (all escaped)."""
+    badge = chip_html(cite.badge.text, cite.badge.tone, cite.badge.glyph, cite.badge.detail)
+    href = safe_href(cite.url)
+    source = (
+        f'<a href="{href}" target="_blank" rel="noopener noreferrer">{html.escape(cite.domain)}</a>'
+        if href
+        else html.escape(cite.domain)
+    )
+    snippet = html.escape(cite.snippet) or "<em>no snippet stored</em>"
+    return (
+        f'<blockquote class="scout-snippet">{snippet}</blockquote>'
+        f'<div class="scout-meta">{badge} · {source} · evidence {html.escape(cite.evidence_id)}'
+        "</div>"
+    )
+
+
+def provenance_line(view: RunView) -> str:
+    """One sentence on what was checked for this run."""
+    if provenance_checked(view):
+        rejected = int(view.metrics.get(PROVENANCE_MARKER) or 0)
+        return (
+            "Every snippet below was found in the source text Scout retrieved for the cited URL; "
+            f"{rejected} finding{'s' if rejected != 1 else ''} failed that check during the run "
+            "and never reached the brief."
+        )
+    return (
+        f"Recorded before the provenance check ({PROVENANCE_COMMIT}): these snippets were written "
+        "by the model and not checked against the source text. The verifier still required every "
+        "claim to cite evidence and every number to appear in a cited snippet."
+    )
+
+
+def render_trust(view: RunView) -> None:
+    """Why the brief can be trusted: every claim expands to the evidence it cites."""
+    rows = trust_rows(view)
+    if not rows:
+        return
+    st.subheader("Why you can trust this")
+    st.caption(provenance_line(view))
+    for row in rows:
+        badge = claim_badge(row)
+        mark = f"{badge.glyph} " if badge else "• "
+        text = row.text if len(row.text) <= 110 else row.text[:107] + "…"
+        tag = f" · {badge.text}" if badge else " · no citation"
+        with st.expander(f"{mark}{escape_md(text)}{tag}"):
+            st.caption(f"{escape_md(row.section)} · full claim: {escape_md(row.text)}")
+            if not row.citations:
+                st.markdown("_This claim cites no evidence._")
+            for cite in row.citations:
+                st.markdown(citation_html(cite), unsafe_allow_html=True)
+
+
+def render_view(
+    view: RunView,
+    cfg: Settings,
+    badge: str | None,
+    interactive: bool,
+    events: Sequence[Event] = (),
+) -> None:
     """Draw a whole run (used while streaming and for the final view)."""
     render_badge(badge)
     st.markdown(f"**Goal:** {escape_md(view.goal) if view.goal else '…'}")
+    render_honesty(view)
     render_recall(view)
     render_stages(view)
     left, right = st.columns([2, 3])
@@ -366,8 +468,9 @@ def render_view(view: RunView, cfg: Settings, badge: str | None, interactive: bo
     with right:
         render_trace(view)
     if view.finished:
-        render_metrics(view)
+        render_metrics(view, events)
         render_brief(view, cfg, interactive)
+        render_trust(view)
 
 
 def replay_badge(run: SavedRun) -> str:
@@ -378,7 +481,17 @@ def replay_badge(run: SavedRun) -> str:
 
 def show_replay(run: SavedRun, delay: float, cfg: Settings) -> None:
     """Replay a saved run: animate once when a delay is set, then show the final view."""
-    events = load_events(run)
+    try:
+        with st.spinner("Loading the recorded run…"):
+            events = load_events(run)
+    except (OSError, ValueError, ValidationError):
+        logger.exception("Could not read the trace of %s", run.run_id)
+        st.error(
+            f"The trace of run {run.run_id} could not be read (missing or damaged). "
+            "Pick another run in the sidebar; nothing was changed.",
+            icon="⚠️",
+        )
+        return
     badge = replay_badge(run)
     animated = st.session_state.setdefault("animated", set())
     # One placeholder for every frame and for the final view: nothing from a previously shown
@@ -395,7 +508,18 @@ def show_replay(run: SavedRun, delay: float, cfg: Settings) -> None:
             time.sleep(delay)
         animated.add(run.run_id)
     with placeholder.container():
-        render_view(build_view(events), cfg, badge, interactive=True)
+        render_view(build_view(events), cfg, badge, interactive=True, events=events)
+
+
+EMPTY_REPLAY = (
+    "**No recorded runs to replay yet.** Recorded runs live in `examples/` (committed) and "
+    '`runs/` (yours). Record one with `scout run "<goal>"`, or switch to Live run if API keys '
+    "are configured."
+)
+EMPTY_LIVE = (
+    "Type a goal (who to research, and why) or pick an example goal in the sidebar. "
+    "The run streams here stage by stage and is saved to `runs/` for replay."
+)
 
 
 def run_live(goal: str, cfg: Settings) -> str | None:
@@ -406,6 +530,7 @@ def run_live(goal: str, cfg: Settings) -> str | None:
         if kind == "rate_limited":
             status.info(f"⏳ {wait_line(payload)}")
 
+    status.info("Starting Scout: reading the goal…", icon="⏳")
     orchestrator = Orchestrator(cfg, listener=on_wait)
     recorder = RunRecorder(cfg.runs_dir, orchestrator.run_id)
     badge = f"Live run {orchestrator.run_id} (streaming now)"
@@ -430,7 +555,7 @@ def run_tab(cfg: Settings, mode: str, picked: SavedRun | None, delay: float) -> 
     """The Run tab for either mode."""
     if mode == "Replay saved run":
         if picked is None:
-            st.info('No saved runs yet. Switch to Live run, or run `python -m scout run "<goal>"`.')
+            st.info(EMPTY_REPLAY, icon="🗂️")
             return
         show_replay(picked, delay, cfg)
         return
@@ -438,14 +563,28 @@ def run_tab(cfg: Settings, mode: str, picked: SavedRun | None, delay: float) -> 
         "Goal", key="goal", height=80, placeholder="Who should Scout research, and why?"
     )
     if st.button("Run Scout", type="primary", disabled=not goal.strip()):
-        st.session_state["live_run_id"] = run_live(goal.strip(), cfg)
+        try:
+            st.session_state["live_run_id"] = run_live(goal.strip(), cfg)
+        except Exception:  # noqa: BLE001 - the partial view stays on screen above
+            logger.exception("Live run failed")
+            st.error(
+                "The live run stopped with an error. What it streamed so far is shown above and "
+                "its trace is saved in `runs/`; the details were logged.",
+                icon="⚠️",
+            )
+            return
     run_id = st.session_state.get("live_run_id")
-    if run_id:
-        run_dir = cfg.runs_dir / run_id
-        events = load_events(SavedRun(run_id, goal, "", "", "", run_dir))
-        render_view(
-            build_view(events), cfg, f"Live run {run_id} (finished; shown from its trace)", True
-        )
+    if not run_id:
+        st.caption(EMPTY_LIVE)
+        return
+    try:
+        events = load_events(SavedRun(run_id, goal, "", "", "", cfg.runs_dir / run_id))
+    except (OSError, ValueError, ValidationError):
+        logger.exception("Could not read the trace of live run %s", run_id)
+        st.error(f"The trace of live run {run_id} could not be read.", icon="⚠️")
+        return
+    badge = f"Live run {run_id} (finished; shown from its trace)"
+    render_view(build_view(events), cfg, badge, True, events=events)
 
 
 def runs_frame(runs: list[dict[str, Any]]) -> pd.DataFrame:
@@ -663,6 +802,30 @@ def how_it_works_tab() -> None:
 # --- sidebar and page ------------------------------------------------------------------------
 
 
+def trace_mtime(run: SavedRun) -> float:
+    """Modification time of a run's trace (cache key; 0 if it vanished)."""
+    try:
+        return (run.path / "trace.jsonl").stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+@st.cache_data(show_spinner=False, max_entries=256)
+def cached_summary(run_path: str, mtime: float) -> RunSummary | None:
+    """Outcome of a recorded run, cached per trace version; None if the trace can't be read."""
+    del mtime  # part of the cache key only
+    try:
+        return summarize_view(build_view(load_trace(Path(run_path) / "trace.jsonl")))
+    except (OSError, ValueError, ValidationError):
+        logger.info("Skipping summary of %s", run_path, exc_info=True)
+        return None
+
+
+def picker_label(run: SavedRun, summary: RunSummary | None) -> str:
+    """Sidebar label: the run's own label, marked when it is an honest failure."""
+    return run.label + (" · honest failure" if summary and summary.honest_failure else "")
+
+
 def sidebar(cfg: Settings) -> tuple[str, SavedRun | None, float]:
     """Mode, replay picker, live options, providers, reset. Returns (mode, run, delay)."""
     st.sidebar.title("🔭 Scout")
@@ -676,11 +839,19 @@ def sidebar(cfg: Settings) -> tuple[str, SavedRun | None, float]:
     if mode == "Replay saved run":
         runs = list_runs(cfg.runs_dir, cfg.examples_dir)
         if runs:
+            summaries = {r.run_id: cached_summary(str(r.path), trace_mtime(r)) for r in runs}
+            hero = hero_run(runs, lambda r: summaries[r.run_id])
             picked = st.sidebar.selectbox(
-                "Recorded run", runs, format_func=lambda r: r.label, key="run"
+                "Recorded run",
+                runs,
+                index=runs.index(hero) if hero else 0,
+                format_func=lambda r: picker_label(r, summaries[r.run_id]),
+                key="run",
             )
             st.sidebar.caption(picked.caption)
-            st.sidebar.badge(f"REPLAY · {picked.run_id}", color="orange", icon="🔁")
+            st.sidebar.markdown(
+                chip_html(f"Replay · {picked.run_id}", "info", "↻"), unsafe_allow_html=True
+            )
         delay = st.sidebar.slider(
             "Replay speed (seconds per event)", 0.0, 0.5, 0.0, 0.05, key="delay"
         )
@@ -709,6 +880,7 @@ def sidebar(cfg: Settings) -> tuple[str, SavedRun | None, float]:
 def main() -> None:
     """Build the page."""
     st.set_page_config(page_title="Scout", page_icon="🔭", layout="wide")
+    inject_styles()
     try:
         cfg = settings()
         mode, picked, delay = sidebar(cfg)

@@ -385,7 +385,8 @@ def test_replay_tolerates_evidence_rejected(tmp_path: Path) -> None:
 
 def test_old_metrics_load_with_zero_rejections() -> None:
     paths = sorted((REPO / "examples").glob("*/metrics.json"))
-    assert paths
-    for path in paths:
-        metrics = RunMetrics.model_validate(json.loads(path.read_text(encoding="utf-8")))
-        assert metrics.snippets_rejected == 0
+    raw = [json.loads(p.read_text(encoding="utf-8")) for p in paths]
+    old = [m for m in raw if "snippets_rejected" not in m]  # recorded before the check
+    assert old
+    for data in old:
+        assert RunMetrics.model_validate(data).snippets_rejected == 0

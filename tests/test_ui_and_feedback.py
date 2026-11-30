@@ -135,7 +135,8 @@ def test_app_replay_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert "Company in 60 seconds?" in markdown  # plan panel
     assert "## Sources" in markdown and "[[1]](https://en.wikipedia.org" in markdown  # brief
     metrics = {m.label: m.value for m in at.metric}
-    assert metrics["Score"] == "Readiness 2/3" and metrics["Memory steps"] == "1"
+    assert "Score" not in metrics and {"Tokens", "Active", "Pre-verify"} <= set(metrics)
+    assert markdown.count("Readiness 2/3") == 1  # the score is shown once, in the verdict card
     labels = [e.label for e in at.expander]
     assert any(label.startswith("Step 2 · retried") for label in labels)
 

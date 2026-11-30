@@ -107,13 +107,15 @@ TAKEAWAYS = {
 class BriefParts:
     """The rendered brief split around section headings (the UI adds feedback beside them)."""
 
-    header: str
+    header: str  # title, purpose line, partial-brief note
     sections: list[tuple[str, str]]  # (heading, body)
     tail: str
+    verdict: str = ""  # score and its reasons ("" if none)
+    takeaways: str = ""  # key takeaways with citations ("" if none)
 
     def markdown(self) -> str:
         """The whole brief as one Markdown document."""
-        parts = [self.header]
+        parts = ["\n".join(b for b in (self.header, self.verdict, self.takeaways) if b)]
         parts += [f"## {escape_md(title)}\n\n{body}" for title, body in self.sections]
         parts.append(self.tail)
         return "\n".join(parts) + "\n"
@@ -146,14 +148,16 @@ def render_parts(brief: Brief, ledger: EvidenceLedger, run_id: str) -> BriefPart
     ]
     if brief.budget_note:
         head += [f"> **Partial brief:** the run stopped early ({brief.budget_note}).", ""]
+    verdict: list[str] = []
     if brief.score:
-        head += [f"**Score:** {brief.score}", ""]
-        head += [f"- {escape_md(r)}" for r in brief.score_reasons]
-        head.append("")
+        verdict += [f"**Score:** {brief.score}", ""]
+        verdict += [f"- {escape_md(r)}" for r in brief.score_reasons]
+        verdict.append("")
+    takeaways: list[str] = []
     if brief.summary:
-        head += ["**Key takeaways**", ""]
-        head += [bullet(c) for c in brief.summary]
-        head.append("")
+        takeaways += ["**Key takeaways**", ""]
+        takeaways += [bullet(c) for c in brief.summary]
+        takeaways.append("")
     sections = []
     for section in brief.sections:
         body = (
@@ -166,7 +170,9 @@ def render_parts(brief: Brief, ledger: EvidenceLedger, run_id: str) -> BriefPart
     tail += [f"- {escape_md(u)}" for u in brief.unknowns] or ["- None"]
     tail += ["", "## Sources", ""]
     tail += [f"{n}. <{url}>" for url, n in numbers.items()] or ["_No sources cited._"]
-    return BriefParts("\n".join(head), sections, "\n".join(tail))
+    return BriefParts(
+        "\n".join(head), sections, "\n".join(tail), "\n".join(verdict), "\n".join(takeaways)
+    )
 
 
 def render_markdown(brief: Brief, ledger: EvidenceLedger, run_id: str) -> str:
