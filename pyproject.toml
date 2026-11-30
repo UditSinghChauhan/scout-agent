@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scout-agent"
-version = "0.1.0"
+version = "1.0.0"
 description = "Scout: a purpose-aware company intelligence agent"
 readme = "README.md"
 requires-python = ">=3.11"
