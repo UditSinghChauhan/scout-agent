@@ -157,7 +157,8 @@ def shot_set(browser_type: object, url: str, out: Path) -> list[Path]:
 
 def set_replay_speed(page: Page, steps: int) -> None:
     """Move the sidebar's replay-speed slider ``steps`` notches (0.05 s per event each)."""
-    slider = page.locator('[data-testid="stSidebar"] [data-testid="stSlider"]').first
+    sidebar = page.locator('[data-testid="stSidebar"]')
+    slider = sidebar.locator('[data-testid="stSlider"], [data-testid="stSelectSlider"]').first
     track = slider.locator('[role="group"] > div').first
     box = track.bounding_box()
     if box is None:
@@ -165,8 +166,8 @@ def set_replay_speed(page: Page, steps: int) -> None:
     fraction = steps * 0.05 / 0.5  # the slider runs 0.0 to 0.5
     page.mouse.click(box["x"] + box["width"] * fraction, box["y"] + box["height"] / 2)
     page.wait_for_timeout(300)
-    value = slider.locator("input").first.input_value()
-    logger.info("replay speed set to %s s per event", value)
+    # the replay starts at once and re-renders the slider, so log the request, not the DOM
+    logger.info("replay speed set to %.2f s per event", steps * 0.05)
 
 
 def record_replay(

@@ -821,6 +821,14 @@ def cached_summary(run_path: str, mtime: float) -> RunSummary | None:
         return None
 
 
+REPLAY_SPEEDS = tuple(round(i * 0.05, 2) for i in range(11))  # seconds per event, 0 to 0.5
+
+
+def speed_label(seconds: float) -> str:
+    """Replay-speed slider label: no delay reads "Instant", otherwise seconds per event."""
+    return "Instant" if seconds == 0 else f"{seconds:.2f} s"
+
+
 def picker_label(run: SavedRun, summary: RunSummary | None) -> str:
     """Sidebar label: the run's own label, marked when it is an honest failure."""
     return run.label + (" · honest failure" if summary and summary.honest_failure else "")
@@ -828,7 +836,6 @@ def picker_label(run: SavedRun, summary: RunSummary | None) -> str:
 
 def sidebar(cfg: Settings) -> tuple[str, SavedRun | None, float]:
     """Mode, replay picker, live options, providers, reset. Returns (mode, run, delay)."""
-    st.sidebar.title("🔭 Scout")
     live_ok = llm_configured(cfg)
     modes = ["Replay saved run", "Live run"] if live_ok else ["Replay saved run"]
     mode = st.sidebar.radio("Mode", modes, key="mode")
@@ -852,8 +859,12 @@ def sidebar(cfg: Settings) -> tuple[str, SavedRun | None, float]:
             st.sidebar.markdown(
                 chip_html(f"Replay · {picked.run_id}", "info", "↻"), unsafe_allow_html=True
             )
-        delay = st.sidebar.slider(
-            "Replay speed (seconds per event)", 0.0, 0.5, 0.0, 0.05, key="delay"
+        delay = st.sidebar.select_slider(
+            "Replay speed (seconds per event)",
+            options=REPLAY_SPEEDS,
+            value=0.0,
+            format_func=speed_label,
+            key="delay",
         )
     else:
         st.sidebar.markdown("**Example goals**")
