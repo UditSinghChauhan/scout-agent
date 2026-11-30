@@ -49,6 +49,10 @@ Or open the **[live demo](https://scout-agent-bcqfwi4o8mgdxqc3ydjrex.streamlit.a
 
 An explicit, hand-written state machine, with no agent framework ([ADR 0001](docs/adr/0001-no-agent-framework.md)). The orchestrator is a Python generator that yields events; the CLI, the Streamlit UI and the trace file all consume the same stream.
 
+[![Scout architecture: system, one run's lifecycle, the trust chain, evals and delivery](docs/architecture/scout.png)](docs/architecture/scout.png)
+
+The whole system on one page: [PNG](docs/architecture/scout.png) · [SVG](docs/architecture/scout.svg) · [`scout.excalidraw`](docs/architecture/scout.excalidraw). Open `scout.excalidraw` at excalidraw.com → Open to edit. The numbered callouts ①–⑫ are explained in the [interview walkthrough](docs/interview-walkthrough.md).
+
 ```mermaid
 stateDiagram-v2
 [*] --> Intake
@@ -92,6 +96,7 @@ Future work: scheduled recurring runs (competitor tracking), vector memory for f
 | | |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | State machine, event stream, LLM protocol and router, memory, verifier, safety |
+| [docs/interview-walkthrough.md](docs/interview-walkthrough.md) | The architecture diagram explained in 60 seconds, 5 minutes or 20 minutes, with likely questions |
 | [docs/adr/](docs/adr/README.md) | Architecture decision records |
 | [docs/learning.md](docs/learning.md) | How it learns with use, with the three run-pair proofs |
 | [docs/evals.md](docs/evals.md) | Recorded-run evals, the ablation suite and how it is scored |

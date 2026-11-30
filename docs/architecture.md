@@ -2,6 +2,10 @@
 
 This document explains how Scout works and why it is built this way. The canonical requirements are in [SPEC.md](SPEC.md).
 
+[![Scout architecture diagram](architecture/scout.png)](architecture/scout.png)
+
+[PNG](architecture/scout.png) · [SVG](architecture/scout.svg) · [`scout.excalidraw`](architecture/scout.excalidraw). Open `scout.excalidraw` at excalidraw.com → Open to edit. Regenerate it with `python scripts/gen_architecture.py`, then re-render with `python scripts/render_architecture.py`. The callouts ①–⑫ are explained in the [interview walkthrough](interview-walkthrough.md).
+
 ## 1. The state machine
 
 Scout is an explicit state machine written by hand in [`scout/agent/orchestrator.py`](../scout/agent/orchestrator.py). One run moves through these stages:
