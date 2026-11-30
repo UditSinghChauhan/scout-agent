@@ -289,6 +289,26 @@ def test_app_opens_the_hero_run_and_labels_honest_failures(
     assert 'class="scout-stepper"' in _text(at)
 
 
+def test_app_title_shown_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _app(tmp_path, monkeypatch, tmp_path / "runs", tmp_path / "none")
+    at.run()
+    assert not at.exception
+    titles = [t.value for t in at.title] + [m.value for m in at.markdown if "Scout" in m.value]
+    assert sum("🔭 Scout" in t for t in titles) == 1
+
+
+def test_replay_speed_zero_reads_instant(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scout.ui import streamlit_app as app
+
+    assert app.speed_label(0.0) == "Instant" and app.speed_label(0.1) == "0.10 s"
+    shutil.copytree(FIXTURES / "runs" / DEMO_ID, tmp_path / "runs" / DEMO_ID)
+    at = _app(tmp_path, monkeypatch, tmp_path / "runs", tmp_path / "none")
+    at.run()
+    assert not at.exception
+    speed = at.sidebar.select_slider(key="delay")
+    assert speed.value == 0.0 and speed.format_func(speed.value) == "Instant"
+
+
 def test_app_empty_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _app(tmp_path, monkeypatch, tmp_path / "runs", tmp_path / "examples")
     at.run()
