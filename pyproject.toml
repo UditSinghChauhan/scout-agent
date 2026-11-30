@@ -39,6 +39,9 @@ dev = [
     "ruff==0.16.9",
     "types-PyYAML",
 ]
+# scripts/capture_demo.py only (README screenshots and GIF); kept out of dev so CI never
+# downloads a browser.
+capture = ["playwright>=1.55,<2"]
 
 [project.scripts]
 scout = "scout.__main__:app"
