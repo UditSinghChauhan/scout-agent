@@ -273,6 +273,8 @@ def test_app_insights_defaults_to_recorded_runs(
     assert "Sales prospect" in set(runs_table["purpose"])
     assert {"pre-verify coverage %", "wait s", "active s", "flagged"} <= set(runs_table.columns)
     assert any("unstop.com" in t.value.to_string() for t in at.table)  # sources from traces
+    plan_b = at.selectbox(key="plan-b")
+    plan_b.select(next(o for o in plan_b.options if o.startswith("20260927-175700-2f13"))).run()
     plan_md = " ".join(m.value for m in at.markdown)
-    assert "🧠 _from memory_" in plan_md  # compare plans rendered
+    assert "🧠 _from memory_" in plan_md  # compare plans rendered (run 4 reused memory)
     assert "Plan A" in [s.label for s in at.selectbox]

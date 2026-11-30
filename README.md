@@ -17,7 +17,7 @@ The CI badge covers lint and format, strict mypy, tests on Python 3.11–3.13 wi
 | **Problem** | A sales rep, a competitor analyst and an interview candidate need *different* facts about the same company, but research agents run one generic prompt. |
 | **Approach** | Intake → Recall → Plan → [Execute ⇄ Critique]* → Synthesize → Verify → Reflect, as an explicit state machine with budgets on every loop. |
 | **Agentic patterns** | Plan-and-Execute, ReAct with tools, critic routing (retry / replan / unknown), deterministic self-verification, Reflexion-style lessons, human feedback, provider failover. |
-| **Trust** | Before verification, 96.3% of claims cited collected evidence (130 of 135, pooled over 11 runs; lowest run 78.9%). The verifier flagged 22 claims (missing citations or numbers not in a cited snippet); 7 it could not fix went to *Unknowns* instead of the brief, so every published claim cites evidence. |
+| **Trust** | Before verification, 96.7% of claims cited collected evidence (146 of 151, pooled over 12 runs; lowest run 78.9%). The verifier flagged 23 claims (missing citations or numbers not in a cited snippet); 8 it could not fix went to *Unknowns* instead of the brief, so every published claim cites evidence. |
 | **Learning** | Same question asked twice: **−49% active time (−51% wall clock)**, −33% tool calls, −29% LLM calls, −24% tokens, with 2× the facts reused; one run pair, repeats coming in the eval PR ([proof](#how-it-learns-with-use)). |
 | **Try it** | Open the [live demo](https://scout-agent-bcqfwi4o8mgdxqc3ydjrex.streamlit.app/), or clone, install and run `python -m scout ui`; no API key is needed to replay the recorded runs. |
 
@@ -59,7 +59,7 @@ scout/tools/      web_search, fetch_page (SSRF guard), registry, cache
 scout/memory/     SQLite store: runs, facts, sources, lessons, feedback, daily quota ledger
 scout/prompts/    one Markdown prompt per stage
 scout/ui/ app/    Streamlit UI: live runs, replay, insights
-examples/         11 recorded real runs: trace.jsonl, report.md, metrics.json
+examples/         12 recorded real runs: trace.jsonl, report.md, metrics.json
 evals/            task set and results from recorded runs
 tests/            offline tests (fake LLM + fake search), one file per area
 docs/             deck, architecture, spec, screenshots
@@ -184,13 +184,13 @@ Full files: [report.md](examples/20260927-155410-bc87/report.md) · [trace.jsonl
 | purpose | runs | median tokens | median seconds | mean coverage % | budget stops |
 |---|---|---|---|---|---|
 | competitor | 1 | 33,936 | 148.2 | 100.0 | 0 |
-| interview_prep | 5 | 30,478 | 99.1 | 100.0 | 2 |
+| interview_prep | 6 | 34,334 | 110.5 | 100.0 | 2 |
 | sales_prospect | 5 | 40,444 | 155.3 | 100.0 | 1 |
-| all | 11 | 38,190 | 122.0 | 100.0 | 3 |
+| all | 12 | 38,528 | 135.1 | 100.0 | 3 |
 
-Across these 11 runs the verifier flagged 22 claims (missing citations or numbers not found in the cited snippet); 7 could not be fixed in the revision pass and were moved to Unknowns instead of being published. `python -m scout eval --live evals/tasks.yaml` runs one fresh task per purpose.
+Across these 12 runs the verifier flagged 23 claims (missing citations or numbers not found in the cited snippet); 8 could not be fixed in the revision pass and were moved to Unknowns instead of being published. `python -m scout eval --live evals/tasks.yaml` runs one fresh task per purpose.
 
-These runs predate the snippet provenance check (`17e8102`): 4 were recorded at `d22837f`, and the 7 earlier ones predate commit recording (not recorded); fresh measurements come in the eval PR. 2 dev runs excluded: they cite personal profile pages, recorded before the personal-data guard existed.
+11 runs predate the provenance check (`17e8102`): 4 were recorded at `d22837f`, and the 7 earlier ones predate commit recording (not recorded). 1 was recorded after it, at `3616262` ([20261129-031659-d651](examples/20261129-031659-d651/)). 2 dev runs excluded: they cite personal profile pages, recorded before the personal-data guard existed.
 
 ### Ablation suite
 
