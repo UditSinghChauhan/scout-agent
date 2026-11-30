@@ -2,7 +2,9 @@
 
 **A purpose-aware company intelligence agent: give it a company and a reason, and it plans research around that reason, cites every claim, checks its own work, and gets faster with every run.**
 
-[![CI](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml) ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB) ![Offline tests](https://img.shields.io/badge/tests-offline-14A38B) ![No agent framework](https://img.shields.io/badge/agent-hand--written%20state%20machine-111827) ![License: MIT](https://img.shields.io/badge/license-MIT-F2A93B)
+[![CI](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/UditSinghChauhan/scout-agent/actions/workflows/ci.yml) ![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2FUditSinghChauhan%2Fscout-agent%2Fmain%2Fpyproject.toml) ![License](https://img.shields.io/github/license/UditSinghChauhan/scout-agent)
+
+The CI badge covers lint and format, strict mypy, tests on Python 3.11–3.13 with coverage ≥ 90%, the pinned deploy set, pip-audit and a wheel build smoke test ([workflow](.github/workflows/ci.yml)). The other two badges are read from `pyproject.toml` and the repository licence.
 
 **▶️ Live demo:** [scout-agent on Streamlit](https://scout-agent-bcqfwi4o8mgdxqc3ydjrex.streamlit.app/) (replays recorded runs, no sign-in) &nbsp;·&nbsp; **📊 Deck:** [Scout_deck.pdf](docs/Scout_deck.pdf) · [Scout_deck.pptx](docs/Scout_deck.pptx) &nbsp;·&nbsp; **🏗️ Architecture:** [docs/architecture.md](docs/architecture.md) &nbsp;·&nbsp; **🧪 Evals:** [evals/results.md](evals/results.md) &nbsp;·&nbsp; **📁 Real runs:** [examples/](examples/)
 
@@ -32,9 +34,17 @@ Needs Python 3.11 or newer (`python3 --version`). If your `python3` is older, us
 ```bash
 git clone https://github.com/UditSinghChauhan/scout-agent.git && cd scout-agent
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -e .            # installs the `scout` command (`python -m scout` works too)
 cp .env.example .env        # optional: add keys for live runs (see the file)
-python -m scout ui          # then open http://localhost:8501
+scout ui                    # then open http://localhost:8501
+```
+
+Installed outside a clone (`pip install .`), Scout keeps `data/`, `runs/`, `examples/` and `.env` in the current directory. `requirements.txt` is the exact, tested set used by the Streamlit Cloud deploy.
+
+Or with Docker (the UI in replay mode, as a non-root user; add `--env-file .env` for live runs):
+
+```bash
+docker build -t scout . && docker run --rm -p 8501:8501 scout
 ```
 
 **No API key is needed to replay the example runs**: pick any `example · …` run in the sidebar. Live runs need a Groq and/or Gemini key in `.env` (free tiers work). From the terminal: `python -m scout run "Prep me for an SDE intern interview at Zoho."`.
@@ -87,7 +97,7 @@ Reflect --> [*]
 | Tools | [`scout/tools/`](scout/tools/) | `web_search` (Tavily → DuckDuckGo), `fetch_page` (SSRF-guarded), `recall_memory` |
 | Memory | [`scout/memory/store.py`](scout/memory/store.py) | SQLite: runs, facts, sources, lessons, feedback |
 | LLM + router | [`scout/llm.py`](scout/llm.py), [`scout/router.py`](scout/router.py) | JSON-validated calls, repair, backoff, provider failover |
-| UI | [`app/streamlit_app.py`](app/streamlit_app.py), [`scout/ui/`](scout/ui/) | Live runs, replays, insights |
+| UI | [`scout/ui/`](scout/ui/) (Streamlit Cloud entry: [`app/streamlit_app.py`](app/streamlit_app.py)) | Live runs, replays, insights |
 
 Prompts live in [`scout/prompts/`](scout/prompts/); all settings and budgets in [`scout/config.py`](scout/config.py). More detail: [docs/architecture.md](docs/architecture.md).
 
@@ -257,17 +267,19 @@ Future work: scheduled recurring runs (competitor tracking), vector memory for f
 ## Development
 
 ```bash
-pip install -r requirements.txt
-ruff check .          # lint (rules in pyproject.toml)
-pytest -q             # offline tests; no network, no API keys
+pip install -e ".[dev]" && pre-commit install
+ruff check . && ruff format --check .   # lint and format (rules in pyproject.toml)
+mypy                                    # strict for scout/
+pytest -q --cov=scout                   # offline tests; no network, no API keys
 python scripts/smoke.py   # optional: one real LLM + search + fetch round trip (needs .env)
 ```
 
-Conventions: prompts live in `scout/prompts/*.md`, every setting and budget in `scout/config.py`, library code emits events or logs (no `print`), and tests use `FakeLLM` / `FakeSearch` from `tests/fakes.py`. CI runs lint and tests on every push and pull request.
+Conventions: prompts live in `scout/prompts/*.md`, every setting and budget in `scout/config.py`, library code emits events or logs (no `print`), and tests use `FakeLLM` / `FakeSearch` from `tests/fakes.py`. CI runs every check above on each push and pull request. After changing dependencies in `pyproject.toml`, regenerate the pinned deploy set with `uv pip compile pyproject.toml --python-version 3.12 -o requirements.txt`.
 
 ## Links
 
 - Live demo: [scout-agent on Streamlit](https://scout-agent-bcqfwi4o8mgdxqc3ydjrex.streamlit.app/)
 - Deck (12 slides): [docs/Scout_deck.pdf](docs/Scout_deck.pdf) · [docs/Scout_deck.pptx](docs/Scout_deck.pptx)
 - Specification: [docs/SPEC.md](docs/SPEC.md) · Architecture: [docs/architecture.md](docs/architecture.md)
+- Security and threat model: [SECURITY.md](SECURITY.md) · Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) · Changes: [CHANGELOG.md](CHANGELOG.md)
 - License: [MIT](LICENSE)

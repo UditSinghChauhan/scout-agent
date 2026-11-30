@@ -1,13 +1,73 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
 [project]
 name = "scout-agent"
 version = "0.1.0"
 description = "Scout: a purpose-aware company intelligence agent"
+readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
+dependencies = [
+    "click>=8.1,<9",
+    "ddgs>=9.16,<10",
+    "httpx>=0.28.1,<0.29",
+    "openai>=3.19.2,<4",
+    "pandas>=3.0.6,<4",
+    "pydantic>=2.13.5,<3",
+    "PyYAML>=6.0.3,<7",
+    "rich>=15.0,<16",
+    "streamlit>=1.67,<2",
+    "pillow>=13.0,<14",  # via streamlit; 12.x has 20 published advisories (pip-audit), fixed in 13.0
+    "tavily-python>=0.8.4,<0.9",
+    "trafilatura>=2.2,<3",
+    "typer>=0.27.2,<0.29",  # 0.29 dropped Option(click_type=...), used by `scout run`
+]
+
+[project.optional-dependencies]
+dev = [
+    "build>=1.2",
+    "hatchling>=1.27",
+    "mypy>=2.4",
+    "pandas-stubs",
+    "pip-audit>=2.9",
+    "pre-commit>=4.0",
+    "pytest>=9.1",
+    "pytest-cov>=7.1",
+    "radon>=6.0",
+    "ruff==0.16.9",
+    "types-PyYAML",
+]
+
+[project.scripts]
+scout = "scout.__main__:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["scout"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["scout", "app"]
+strict = true
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+# app/ holds only the Streamlit Cloud entry shim: default (non-strict) checking.
+module = ["app.*", "streamlit_app"]
+disallow_untyped_defs = false
+disallow_untyped_calls = false
+disallow_any_generics = false
+warn_return_any = false
+
+[[tool.mypy.overrides]]
+# Third-party packages that ship no type information.
+module = ["trafilatura.*", "ddgs.*", "tavily.*", "htmldate.*", "courlan.*"]
+ignore_missing_imports = true
 
 [tool.ruff]
 target-version = "py311"

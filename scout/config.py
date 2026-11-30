@@ -15,7 +15,18 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+
+def project_root(package_dir: Path) -> Path:
+    """Where data/, runs/, examples/, evals/ and .env live.
+
+    The source checkout when ``package_dir`` sits next to ``pyproject.toml`` (a clone, or an
+    editable install); otherwise, for an installed wheel, the current working directory.
+    """
+    checkout = package_dir.parent
+    return checkout if (checkout / "pyproject.toml").is_file() else Path.cwd()
+
+
+REPO_ROOT = project_root(Path(__file__).resolve().parent)
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
 # Allowed values of each ablation switch; the first one is the default (Scout as shipped).

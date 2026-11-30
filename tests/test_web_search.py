@@ -11,8 +11,12 @@ SETTINGS = Settings()
 
 def test_first_provider_wins() -> None:
     primary, backup = FakeSearch(), FakeSearch()
-    results = web_search("zoho", 3, settings=SETTINGS,
-                         providers=[primary.provider("tavily"), backup.provider("ddgs")])
+    results = web_search(
+        "zoho",
+        3,
+        settings=SETTINGS,
+        providers=[primary.provider("tavily"), backup.provider("ddgs")],
+    )
     assert len(results) == 3
     assert set(results[0]) == {"title", "url", "snippet"}
     assert backup.queries == []
@@ -21,25 +25,34 @@ def test_first_provider_wins() -> None:
 def test_falls_back_when_primary_errors() -> None:
     tavily = FakeSearch(error=RuntimeError("429 rate limited"))
     ddgs = FakeSearch()
-    results = web_search("zoho", 5, settings=SETTINGS,
-                         providers=[tavily.provider("tavily"), ddgs.provider("ddgs")])
+    results = web_search(
+        "zoho", 5, settings=SETTINGS, providers=[tavily.provider("tavily"), ddgs.provider("ddgs")]
+    )
     assert len(results) == 5
     assert tavily.queries == ["zoho"] and ddgs.queries == ["zoho"]
 
 
 def test_falls_back_when_primary_is_empty() -> None:
     empty = FakeSearch(results_by_query={"zoho": []})
-    results = web_search("zoho", 2, settings=SETTINGS,
-                         providers=[empty.provider("tavily"), FakeSearch().provider("ddgs")])
+    results = web_search(
+        "zoho",
+        2,
+        settings=SETTINGS,
+        providers=[empty.provider("tavily"), FakeSearch().provider("ddgs")],
+    )
     assert len(results) == 2
 
 
 def test_all_providers_failing_raises() -> None:
     with pytest.raises(SearchError, match="tavily.*ddgs"):
-        web_search("zoho", settings=SETTINGS, providers=[
-            FakeSearch(error=RuntimeError("a")).provider("tavily"),
-            FakeSearch(error=RuntimeError("b")).provider("ddgs"),
-        ])
+        web_search(
+            "zoho",
+            settings=SETTINGS,
+            providers=[
+                FakeSearch(error=RuntimeError("a")).provider("tavily"),
+                FakeSearch(error=RuntimeError("b")).provider("ddgs"),
+            ],
+        )
 
 
 def test_no_results_without_errors_returns_empty() -> None:

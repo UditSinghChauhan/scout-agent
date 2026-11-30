@@ -146,8 +146,12 @@ def test_redirect_to_private_address_is_blocked() -> None:
         return httpx.Response(302, headers={"location": "http://169.254.169.254/latest/"})
 
     with pytest.raises(BlockedURLError):
-        fetch_page("https://acme.example/", settings=SETTINGS, client=client_for(handler),
-                   resolver=public_resolver)
+        fetch_page(
+            "https://acme.example/",
+            settings=SETTINGS,
+            client=client_for(handler),
+            resolver=public_resolver,
+        )
 
 
 def test_safe_redirect_is_followed() -> None:
@@ -156,8 +160,12 @@ def test_safe_redirect_is_followed() -> None:
             return httpx.Response(301, headers={"location": "/new"})
         return html_response()
 
-    text = fetch_page("https://acme.example/old", settings=SETTINGS, client=client_for(handler),
-                      resolver=public_resolver)
+    text = fetch_page(
+        "https://acme.example/old",
+        settings=SETTINGS,
+        client=client_for(handler),
+        resolver=public_resolver,
+    )
     assert "Chennai" in text
 
 
@@ -166,15 +174,22 @@ def test_redirect_loop_is_capped() -> None:
         return httpx.Response(302, headers={"location": "/again"})
 
     with pytest.raises(FetchError, match="Too many redirects"):
-        fetch_page("https://acme.example/", settings=SETTINGS.with_overrides(fetch_max_redirects=2),
-                   client=client_for(handler), resolver=public_resolver)
+        fetch_page(
+            "https://acme.example/",
+            settings=SETTINGS.with_overrides(fetch_max_redirects=2),
+            client=client_for(handler),
+            resolver=public_resolver,
+        )
 
 
 def test_http_error_status_fails_cleanly() -> None:
     with pytest.raises(FetchError, match="HTTP 404"):
-        fetch_page("https://acme.example/", settings=SETTINGS,
-                   client=client_for(lambda r: html_response("nope", 404)),
-                   resolver=public_resolver)
+        fetch_page(
+            "https://acme.example/",
+            settings=SETTINGS,
+            client=client_for(lambda r: html_response("nope", 404)),
+            resolver=public_resolver,
+        )
 
 
 def test_timeout_fails_cleanly() -> None:
@@ -182,8 +197,12 @@ def test_timeout_fails_cleanly() -> None:
         raise httpx.ReadTimeout("slow", request=request)
 
     with pytest.raises(FetchError, match="timed out"):
-        fetch_page("https://acme.example/", settings=SETTINGS, client=client_for(handler),
-                   resolver=public_resolver)
+        fetch_page(
+            "https://acme.example/",
+            settings=SETTINGS,
+            client=client_for(handler),
+            resolver=public_resolver,
+        )
 
 
 def test_connection_error_fails_cleanly() -> None:
@@ -191,16 +210,24 @@ def test_connection_error_fails_cleanly() -> None:
         raise httpx.ConnectError("refused", request=request)
 
     with pytest.raises(FetchError, match="ConnectError"):
-        fetch_page("https://acme.example/", settings=SETTINGS, client=client_for(handler),
-                   resolver=public_resolver)
+        fetch_page(
+            "https://acme.example/",
+            settings=SETTINGS,
+            client=client_for(handler),
+            resolver=public_resolver,
+        )
 
 
 def test_overall_deadline_enforced_while_reading(monkeypatch: pytest.MonkeyPatch) -> None:
     ticks = itertools.count(start=0, step=100)
     monkeypatch.setattr(fp.time, "monotonic", lambda: float(next(ticks)))
     with pytest.raises(FetchError, match="timed out"):
-        fetch_page("https://acme.example/", settings=SETTINGS,
-                   client=client_for(lambda r: html_response()), resolver=public_resolver)
+        fetch_page(
+            "https://acme.example/",
+            settings=SETTINGS,
+            client=client_for(lambda r: html_response()),
+            resolver=public_resolver,
+        )
 
 
 def test_response_size_is_capped() -> None:
@@ -210,8 +237,12 @@ def test_response_size_is_capped() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text=big, headers={"content-type": "text/plain"})
 
-    text = fetch_page("https://acme.example/big.txt", settings=settings,
-                      client=client_for(handler), resolver=public_resolver)
+    text = fetch_page(
+        "https://acme.example/big.txt",
+        settings=settings,
+        client=client_for(handler),
+        resolver=public_resolver,
+    )
     assert len(text) <= 1_000
 
 
@@ -220,15 +251,22 @@ def test_binary_content_rejected() -> None:
         return httpx.Response(200, content=b"%PDF-1.7", headers={"content-type": "application/pdf"})
 
     with pytest.raises(FetchError, match="content type"):
-        fetch_page("https://acme.example/x.pdf", settings=SETTINGS, client=client_for(handler),
-                   resolver=public_resolver)
+        fetch_page(
+            "https://acme.example/x.pdf",
+            settings=SETTINGS,
+            client=client_for(handler),
+            resolver=public_resolver,
+        )
 
 
 def test_empty_page_fails_cleanly() -> None:
     with pytest.raises(FetchError, match="No extractable text"):
-        fetch_page("https://acme.example/", settings=SETTINGS,
-                   client=client_for(lambda r: html_response("<html></html>")),
-                   resolver=public_resolver)
+        fetch_page(
+            "https://acme.example/",
+            settings=SETTINGS,
+            client=client_for(lambda r: html_response("<html></html>")),
+            resolver=public_resolver,
+        )
 
 
 def test_blocked_url_never_reaches_transport() -> None:
@@ -239,8 +277,12 @@ def test_blocked_url_never_reaches_transport() -> None:
         return html_response()
 
     with pytest.raises(BlockedURLError):
-        fetch_page("http://127.0.0.1:8000/", settings=SETTINGS, client=client_for(handler),
-                   resolver=public_resolver)
+        fetch_page(
+            "http://127.0.0.1:8000/",
+            settings=SETTINGS,
+            client=client_for(handler),
+            resolver=public_resolver,
+        )
     assert calls == []
 
 
@@ -248,8 +290,9 @@ def test_blocked_url_never_reaches_transport() -> None:
 
 
 def test_focus_text_keeps_relevant_chunks() -> None:
-    filler = "\n".join(f"Filler paragraph {i} about office furniture and lunch menus." * 3
-                       for i in range(40))
+    filler = "\n".join(
+        f"Filler paragraph {i} about office furniture and lunch menus." * 3 for i in range(40)
+    )
     target = "Pricing: the enterprise plan costs 40 dollars per user per month."
     text = f"{filler}\n{target}\n{filler}"
     out = focus_text(text, "enterprise pricing per user", max_chars=800)

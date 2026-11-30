@@ -1,0 +1,26 @@
+# pip install -e ".[dev]" && pre-commit install
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.9  # same ruff as the [dev] extra and CI
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+        exclude: ^(examples|evals|tests/fixtures)/
+      - id: trailing-whitespace
+        exclude: ^(examples|evals|tests/fixtures)/
+      - id: check-added-large-files
+        args: ["--maxkb=2048"]
+      - id: detect-private-key
+  - repo: local
+    hooks:
+      - id: no-api-keys
+        name: no API keys in the diff
+        # Groq, Google and Tavily key prefixes (bracketed so this line never matches itself).
+        entry: "(gs[k]_|AI[z]a|tvl[y]-)[A-Za-z0-9_-]{8,}"
+        language: pygrep

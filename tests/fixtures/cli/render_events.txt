@@ -1,0 +1,45 @@
+────────────────────────────────────────────── recall ──────────────────────────────────────────────
+  memory: 2 fresh facts, 1 stale, 1 lessons, None rated sources
+─────────────────────────────────────────────── plan ───────────────────────────────────────────────
+           Plan (sales_prospect)            
+┏━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┓
+┃ # ┃ Question       ┃ Tools               ┃
+┡━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━┩
+│ 1 │ Hiring volume? │ web_search          │
+│ 2 │ HQ?            │ memory ['F3', 'F4'] │
+└───┴────────────────┴─────────────────────┘
+  lesson injected L7: Read the careers page first.
+
+Step 2 from memory: HQ? (facts [3] -> ['E1'])
+
+Step 1: Hiring volume?
+  thought Search the careers page.
+  tool web_search({"query": "zoho"})
+  result 5 results
+  result HTTP 404
+  rejected unseen_url: https://x.io
+  rejected personal_profile: in.com
+  critic step 1: complete — sourced
+  retry step 1: try news
+  replan + Funding?
+  switch smart: a -> b (quota)
+  verifier: flagged=1 numeric=1 revised=1 moved_to_unknowns=0
+  claims: 8, cited: 8
+  error invalid action JSON
+  lesson merged into L7: Lesson
+  lesson new L8: New one
+╭───────────────────────────────────────────── Brief ──────────────────────────────────────────────╮
+│                                              Brief                                               │
+│                                                                                                  │
+│ Zoho hires 800.                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+run r1 status=done tool_calls=3 llm_calls=9 tokens=1234 seconds=12.5 citation_coverage=100.0% 
+budget=ok
+models={'m': 1234} switches=1 verdicts={'complete': 2} retries=0 replans=1 flagged_numeric=0 
+unsupported=0 memory_steps=1 facts_reused=2 cache_hits=0
+pre_verify_coverage=87.5% claims_flagged=1 wait_s=4.0 active_s=8.5
+run r1 status=error tool_calls=None llm_calls=None tokens=None seconds=None citation_coverage=None% 
+budget=ok
+models=None switches=None verdicts=None retries=None replans=None flagged_numeric=None 
+unsupported=None memory_steps=None facts_reused=None cache_hits=None
+pre_verify_coverage=n/a claims_flagged=n/a wait_s=n/a active_s=n/a

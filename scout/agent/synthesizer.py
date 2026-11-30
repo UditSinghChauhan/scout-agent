@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from scout.agent.executor import EvidenceLedger
 from scout.briefclean import clean_brief
@@ -173,7 +174,7 @@ def render_markdown(brief: Brief, ledger: EvidenceLedger, run_id: str) -> str:
     return render_parts(brief, ledger, run_id).markdown()
 
 
-def presentable(payload: dict) -> tuple[Brief, EvidenceLedger] | None:
+def presentable(payload: dict[str, Any]) -> tuple[Brief, EvidenceLedger] | None:
     """Brief and ledger from a run_finished payload, with today's display rules applied.
 
     Recorded briefs from older runs get the fixed score format, the jargon filter and claim
@@ -188,7 +189,7 @@ def presentable(payload: dict) -> tuple[Brief, EvidenceLedger] | None:
     return clean_brief(brief.model_copy(update={"score": score})), ledger
 
 
-def render_from_payload(payload: dict, run_id: str) -> str | None:
+def render_from_payload(payload: dict[str, Any], run_id: str) -> str | None:
     """Re-render report.md from a run_finished payload (brief + evidence), e.g. for examples."""
     result = presentable(payload)
     return render_markdown(*result, run_id) if result else None

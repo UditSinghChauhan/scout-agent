@@ -2,28 +2,28 @@
 
 ``run --record`` also writes a cassette, ``replay-run <dir>`` re-executes one offline and
 ``quota`` shows today's usage per model.
+
+Startup stays fast: only typer, Rich's console and ``scout.config`` load at import time; each
+command imports the agent, tools and stores it needs (``scout --help`` never loads trafilatura).
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import click
 import typer
 from rich.console import Console
-from rich.markdown import Markdown
-from rich.panel import Panel
-from rich.table import Table
 
-from scout.agent.orchestrator import Orchestrator
-from scout.cassette import CASSETTE_FILE, CassetteError, CassetteMissError, cassette_mode
 from scout.config import (
     ABLATION_CHOICES,
     GROUND_TRUTH_DIR,
@@ -33,20 +33,10 @@ from scout.config import (
     load_settings,
     route_labels,
 )
-from scout.eval import collect, load_tasks, render, write_results
-from scout.events import Event, RunRecorder, load_trace
-from scout.ground_truth import TruthError, check_truth
-from scout.insights import apply_feedback, insights_tables
-from scout.judge import JudgeError, JudgeRunner
-from scout.labels import done_keys, label_loop, labels_path, sample_claims
-from scout.memory.store import MemoryStore, reset_memory
-from scout.quota import QuotaLedger
-from scout.score_report import render_score_report
-from scout.session import recording_orchestrator, replay_orchestrator, report_diff
-from scout.suite import SuiteError, SuiteOutcome, SuiteRunner, load_suite
-from scout.suite_briefs import open_suite
-from scout.suite_report import render_suite_report, write_report
-from scout.ui.viewmodel import wait_line
+
+if TYPE_CHECKING:
+    from scout.events import Event
+    from scout.suite import SuiteOutcome
 
 app = typer.Typer(add_completion=False, help="Scout: purpose-aware company research agent.")
 console = Console()
@@ -60,6 +50,8 @@ def main() -> None:
 
 def _render_plan(payload: dict[str, Any]) -> None:
     """Show the plan as a table."""
+    from rich.table import Table
+
     table = Table(title=f"Plan ({payload.get('purpose_type')})", show_lines=False)
     table.add_column("#", style="bold")
     table.add_column("Question")
@@ -77,69 +69,128 @@ def _render_plan(payload: dict[str, Any]) -> None:
 def _print_wait(kind: str, payload: dict[str, Any]) -> None:
     """Show a rate-limit wait the moment it starts (no silent gaps)."""
     if kind == "rate_limited":
+        from scout.ui.viewmodel import wait_line
+
         console.print(f"  [dim]⏳ {wait_line(payload)}[/]")
+
+
+def _render_stage(event: Event) -> None:
+    p = event.payload
+    console.rule(f"[bold cyan]{event.stage}")
+    if event.stage == "recall":
+        console.print(
+            f"  memory: {p.get('fresh_facts')} fresh facts, {p.get('stale_facts')} stale, "
+            f"{len(p.get('lessons', []))} lessons, {p.get('known_sources')} rated sources"
+        )
+
+
+def _render_memory_hit(event: Event) -> None:
+    p = event.payload
+    console.print(
+        f"\n[bold green]Step {p['step_id']} from memory:[/] {p['question']} "
+        f"(facts {p['fact_ids']} -> {p['evidence_ids']})"
+    )
+
+
+def _render_lesson(event: Event) -> None:
+    p = event.payload
+    tag = "merged into" if p.get("merged") else "new"
+    console.print(f"  [bold green]lesson {tag}[/] L{p.get('lesson_id')}: {p.get('text')}")
+
+
+def _render_step(event: Event) -> None:
+    p = event.payload
+    console.print(f"\n[bold magenta]Step {p['id']}:[/] {p['question']}")
+
+
+def _render_tool_call(event: Event) -> None:
+    p = event.payload
+    args = json.dumps(p.get("args", {}), ensure_ascii=False)
+    console.print(f"  [blue]tool[/] {p.get('tool')}({args})")
+
+
+def _render_tool_result(event: Event) -> None:
+    p = event.payload
+    style = "green" if p.get("ok") else "red"
+    console.print(f"  [{style}]result[/] {p.get('summary', '')}")
+
+
+def _render_rejected(event: Event) -> None:
+    p = event.payload
+    where = p.get("url") or p.get("domain")
+    console.print(f"  [red]rejected[/] {p.get('reason')}: {where}")
+
+
+def _render_critique(event: Event) -> None:
+    p = event.payload
+    verdict = f"step {p.get('step_id')}: {p.get('verdict')} — {p.get('reason')}"
+    console.print(f"  [bold cyan]critic[/] {verdict}")
+
+
+def _render_switch(event: Event) -> None:
+    p = event.payload
+    console.print(
+        f"  [bold magenta]switch[/] {p.get('tier')}: {p.get('from')} -> {p.get('to')} "
+        f"({p.get('reason')})"
+    )
+
+
+def _render_verification(event: Event) -> None:
+    p = event.payload
+    console.print(
+        f"  verifier: flagged={p.get('flagged')} numeric={len(p.get('flagged_numeric', []))} "
+        f"revised={p.get('revised')} moved_to_unknowns={len(p.get('moved_to_unknowns', []))}"
+    )
+
+
+def _render_retry(event: Event) -> None:
+    p = event.payload
+    console.print(f"  [bold yellow]retry[/] step {p.get('step_id')}: {p.get('new_approach')}")
+
+
+def _render_synthesis(event: Event) -> None:
+    p = event.payload
+    console.print(f"  claims: {p.get('claims')}, cited: {p.get('cited_claims')}")
+
+
+# One renderer per trace event type; types not listed (e.g. llm_call) are not printed.
+_RENDERERS: dict[str, Callable[[Event], None]] = {
+    "stage_started": _render_stage,
+    "memory_hit": _render_memory_hit,
+    "lesson_learned": _render_lesson,
+    "plan_created": lambda event: _render_plan(event.payload),
+    "step_started": _render_step,
+    "thought": lambda event: console.print(f"  [yellow]thought[/] {event.payload.get('text', '')}"),
+    "tool_call": _render_tool_call,
+    "tool_result": _render_tool_result,
+    "evidence_rejected": _render_rejected,
+    "critique": _render_critique,
+    "retry": _render_retry,
+    "replan": lambda event: console.print(
+        f"  [bold yellow]replan[/] + {event.payload.get('added_step', {}).get('question')}"
+    ),
+    "provider_switched": _render_switch,
+    "verification": _render_verification,
+    "synthesis": _render_synthesis,
+    "error": lambda event: console.print(
+        f"  [bold red]error[/] {event.payload.get('message', '')}"
+    ),
+    "run_finished": lambda event: _render_finish(event),
+}
 
 
 def render_event(event: Event) -> None:
     """Print one trace event."""
-    p = event.payload
-    if event.type == "stage_started":
-        console.rule(f"[bold cyan]{event.stage}")
-        if event.stage == "recall":
-            console.print(
-                f"  memory: {p.get('fresh_facts')} fresh facts, {p.get('stale_facts')} stale, "
-                f"{len(p.get('lessons', []))} lessons, {p.get('known_sources')} rated sources"
-            )
-    elif event.type == "memory_hit":
-        console.print(
-            f"\n[bold green]Step {p['step_id']} from memory:[/] {p['question']} "
-            f"(facts {p['fact_ids']} -> {p['evidence_ids']})"
-        )
-    elif event.type == "lesson_learned":
-        tag = "merged into" if p.get("merged") else "new"
-        console.print(f"  [bold green]lesson {tag}[/] L{p.get('lesson_id')}: {p.get('text')}")
-    elif event.type == "plan_created":
-        _render_plan(p)
-    elif event.type == "step_started":
-        console.print(f"\n[bold magenta]Step {p['id']}:[/] {p['question']}")
-    elif event.type == "thought":
-        console.print(f"  [yellow]thought[/] {p.get('text', '')}")
-    elif event.type == "tool_call":
-        args = json.dumps(p.get("args", {}), ensure_ascii=False)
-        console.print(f"  [blue]tool[/] {p.get('tool')}({args})")
-    elif event.type == "tool_result":
-        style = "green" if p.get("ok") else "red"
-        console.print(f"  [{style}]result[/] {p.get('summary', '')}")
-    elif event.type == "evidence_rejected":
-        where = p.get("url") or p.get("domain")
-        console.print(f"  [red]rejected[/] {p.get('reason')}: {where}")
-    elif event.type == "critique":
-        verdict = f"step {p.get('step_id')}: {p.get('verdict')} — {p.get('reason')}"
-        console.print(f"  [bold cyan]critic[/] {verdict}")
-    elif event.type == "retry":
-        console.print(f"  [bold yellow]retry[/] step {p.get('step_id')}: {p.get('new_approach')}")
-    elif event.type == "replan":
-        console.print(f"  [bold yellow]replan[/] + {p.get('added_step', {}).get('question')}")
-    elif event.type == "provider_switched":
-        console.print(
-            f"  [bold magenta]switch[/] {p.get('tier')}: {p.get('from')} -> {p.get('to')} "
-            f"({p.get('reason')})"
-        )
-    elif event.type == "verification":
-        console.print(
-            f"  verifier: flagged={p.get('flagged')} numeric={len(p.get('flagged_numeric', []))} "
-            f"revised={p.get('revised')} moved_to_unknowns={len(p.get('moved_to_unknowns', []))}"
-        )
-    elif event.type == "synthesis":
-        console.print(f"  claims: {p.get('claims')}, cited: {p.get('cited_claims')}")
-    elif event.type == "error":
-        console.print(f"  [bold red]error[/] {p.get('message', '')}")
-    elif event.type == "run_finished":
-        _render_finish(event)
+    renderer = _RENDERERS.get(event.type)
+    if renderer is not None:
+        renderer(event)
 
 
 def _render_finish(event: Event) -> None:
     """Print the brief and a metrics line."""
+    from rich.markdown import Markdown
+    from rich.panel import Panel
+
     p = event.payload
     if p.get("report_md"):
         console.print(Panel(Markdown(p["report_md"]), title="Brief", border_style="green"))
@@ -208,6 +259,11 @@ def run(
     ] = None,
 ) -> None:
     """Research a company for a purpose and write a cited brief to runs/<run_id>/."""
+    from scout.agent.orchestrator import Orchestrator
+    from scout.cassette import cassette_mode
+    from scout.events import RunRecorder
+    from scout.session import recording_orchestrator
+
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     settings = load_settings()
     try:
@@ -255,6 +311,10 @@ def replay_run(
 
     The replay is written to <run_dir>/replay/; it must reproduce report.md byte for byte.
     """
+    from scout.cassette import CASSETTE_FILE, CassetteError, CassetteMissError
+    from scout.events import RunRecorder
+    from scout.session import replay_orchestrator, report_diff
+
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     if not (run_dir / CASSETTE_FILE).is_file():
         console.print(f"[red]No {CASSETTE_FILE} in {run_dir}; record with `scout run --record`.[/]")
@@ -293,11 +353,17 @@ def replay_run(
 @app.command()
 def quota() -> None:
     """Show today's requests and tokens per model against its free daily cap."""
+    from rich.table import Table
+
+    from scout.quota import QuotaLedger
+
     settings = load_settings()
     ledger = QuotaLedger.open(settings.db_path)
     labels = route_labels()
     table = Table(title="Daily quota (free tier)")
-    for column in ("Model", "Quota day", "Requests", "Tokens", "Used", "Resets"):
+    # Full provider/model names at any width: the other columns wrap instead.
+    table.add_column("Model", no_wrap=True, min_width=max(map(len, labels), default=5))
+    for column in ("Requests", "Tokens", "Used", "Resets"):
         table.add_column(column)
     for usage in ledger.today(labels):
         fraction = usage.fraction
@@ -306,7 +372,6 @@ def quota() -> None:
         reset = ledger.next_reset(usage.provider).astimezone().strftime("%Y-%m-%d %H:%M %Z")
         table.add_row(
             usage.label,
-            usage.quota_day,
             f"{usage.requests}/{usage.request_cap or '?'}",
             f"{usage.tokens}/{usage.token_cap or '?'}",
             f"[{style}]{used}[/]" if style else used,
@@ -321,6 +386,8 @@ def quota() -> None:
 
 def _load_final(runs_dir: Path, run_id: str) -> dict[str, Any] | None:
     """The run_finished payload of a saved run (brief + evidence), or None."""
+    from scout.events import load_trace
+
     trace = runs_dir / run_id / "trace.jsonl"
     if not trace.is_file():
         return None
@@ -337,6 +404,9 @@ def feedback(
     rating: Annotated[str, typer.Argument(help="up or down.")],
 ) -> None:
     """Thumbs up/down on a report section: updates its cited domains and the run's lessons."""
+    from scout.insights import apply_feedback
+    from scout.memory.store import MemoryStore
+
     if rating not in ("up", "down"):
         raise typer.BadParameter("rating must be 'up' or 'down'")
     settings = load_settings()
@@ -360,6 +430,9 @@ def feedback(
 @app.command()
 def insights() -> None:
     """Show runs, lessons and the most and least reliable sources."""
+    from scout.insights import insights_tables
+    from scout.memory.store import MemoryStore
+
     settings = load_settings()
     store = MemoryStore(settings.db_path)
     for table in insights_tables(store):
@@ -374,6 +447,8 @@ def reset(
     cache: Annotated[bool, typer.Option("--cache", help="Also delete data/cache.")] = False,
 ) -> None:
     """Wipe Scout's memory (data/scout.db) and optionally the search/fetch cache."""
+    from scout.memory.store import reset_memory
+
     if not yes:
         console.print("Refusing to reset without --yes.")
         raise typer.Exit(1)
@@ -406,10 +481,15 @@ def eval_cmd(
     """Print eval results for recorded runs (examples/ and examples/dev-runs/), or run live."""
     if ctx.invoked_subcommand is not None:
         return  # `scout eval suite ...`: the subcommand does the work
+    from scout.eval import collect, load_tasks, render, write_results
+
     settings = load_settings()
     if live is None and not from_runs:
         raise typer.BadParameter("use --from-runs or --live <tasks.yaml>")
     if live is not None:
+        from scout.agent.orchestrator import Orchestrator
+        from scout.events import RunRecorder
+
         tasks = load_tasks(live)
         live_dir = settings.runs_dir
         for task in tasks:
@@ -451,6 +531,8 @@ def eval_suite(
     Before each run a pre-flight check estimates its cost; when today's quota cannot cover it the
     suite stops and says when the quota resets.
     """
+    from scout.suite import SuiteError, SuiteRunner, load_suite
+
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     settings = load_settings()
     try:
@@ -481,6 +563,9 @@ def eval_report(
     ] = False,
 ) -> None:
     """Deterministic Markdown report of a suite: medians and ranges per config × task, pairs."""
+    from scout.suite import SuiteError
+    from scout.suite_report import render_suite_report, write_report
+
     try:
         text = render_suite_report(suite_dir)
     except SuiteError as exc:
@@ -510,6 +595,9 @@ def eval_truth(
     ] = GROUND_TRUTH_DIR,
 ) -> None:
     """Ground truth of the suite's tasks: --check validates every file (exit 1 on errors)."""
+    from scout.ground_truth import check_truth
+    from scout.suite import SuiteError, load_suite
+
     if not check:
         raise typer.BadParameter("nothing to do: pass --check")
     try:
@@ -539,6 +627,10 @@ def eval_judge(
     Resumable: judged items are skipped. A pre-flight check before each call pauses the run when
     the judge model's quota cannot cover it, and says when the quota resets.
     """
+    from scout.judge import JudgeError, JudgeRunner
+    from scout.suite import SuiteError, load_suite
+    from scout.suite_briefs import open_suite
+
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     try:
         spec = load_suite(suite_file)
@@ -582,6 +674,10 @@ def eval_label(
     ] = LABELS_DIR,
 ) -> None:
     """Label a blind, stratified sample of claims by hand (s/p/u, k = skip, q = quit; resumable)."""
+    from scout.labels import done_keys, label_loop, labels_path, sample_claims
+    from scout.suite import SuiteError
+    from scout.suite_briefs import open_suite
+
     try:
         manifest = open_suite(suite_dir)
     except SuiteError as exc:
@@ -622,6 +718,11 @@ def eval_score(
     ] = LABELS_DIR,
 ) -> None:
     """Deterministic score report (offline): recall, claim support, pairwise, agreement."""
+    from scout.ground_truth import TruthError
+    from scout.score_report import render_score_report
+    from scout.suite import SuiteError
+    from scout.suite_report import write_report
+
     try:
         text = render_score_report(suite_dir, truth_dir, labels_dir)
     except (SuiteError, TruthError) as exc:
@@ -657,9 +758,15 @@ def ui(
     port: Annotated[int, typer.Option(help="Port for the Streamlit server.")] = 8501,
 ) -> None:
     """Launch the Streamlit UI (live runs, replays, insights)."""
-    app_path = Path(__file__).resolve().parent.parent / "app" / "streamlit_app.py"
+    package_dir = Path(__file__).resolve().parent
+    app_path = package_dir / "ui" / "streamlit_app.py"
+    # Streamlit only puts the script's directory on sys.path; `scout` must import from a checkout.
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(
+        p for p in (str(package_dir.parent), env.get("PYTHONPATH", "")) if p
+    )
     cmd = [sys.executable, "-m", "streamlit", "run", str(app_path), "--server.port", str(port)]
-    raise typer.Exit(subprocess.call(cmd))
+    raise typer.Exit(subprocess.call(cmd, env=env))
 
 
 if __name__ == "__main__":
