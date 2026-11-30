@@ -100,18 +100,18 @@ Across the 12 committed runs the verifier flagged 23 claims and withheld 8.
 It guarantees that the quoted words exist in text Scout retrieved for that URL, normalised for case, whitespace and quote styles. It does **not** guarantee that the claim paraphrases the snippet faithfully, or that the source itself is right. The blind judge and the hand labels measure the first; nothing in Scout can measure the second.
 
 **4. How do you know the briefs are accurate?**
-Today, partly. Citation and numeric fidelity are checked on every run, and the 12 committed runs are scored from their traces. Accuracy against hand-checked key facts, the judge's support rate and judge–human agreement come from the ablation suite, which is still running on free-tier quota. I'll quote those numbers only once they are committed and reproducible.
+Citation and numeric fidelity are checked on every run. Accuracy comes from the ablation suite at 2 repeats per cell: [PENDING: key-fact recall, claim-support rate and judge–human κ, each with n]. Each comes with its limits: the README's "Threats to validity" lists them.
 
 **5. Is the learning effect real?**
-The mechanism is real and visible in traces: recalled facts, memory-answered steps and injected lessons. The evidence so far is one run pair. Asking the same interview question twice, the second run reused 12 facts instead of 6 and used 8 tool calls instead of 12, with 49% less active time. One pair is an anecdote, which is why the suite repeats cold → warm three times per task and reports cache-independent deltas (LLM calls, tool calls, tokens, facts reused) first.
+The mechanism is real and visible in traces: recalled facts, memory-answered steps and injected lessons. The evidence so far is one run pair. Asking the same interview question twice, the second run reused 12 facts instead of 6 and used 8 tool calls instead of 12, with 49% less active time. One pair is an anecdote, which is why the suite repeats cold → warm per task and reports cache-independent deltas (LLM calls, tool calls, tokens, facts reused) first: [PENDING: median deltas, n pairs].
 
 **6. What did the ablations show?**
-Not yet known: the suite is part-way through (results after v1.0 eval results). It is built to answer three questions:
-- does the purpose playbook beat a generic one in blind pairwise comparison;
-- does the critic earn its extra calls;
-- do lessons add anything beyond fact memory?
+The suite asks three questions; at 2 repeats per cell the answers are:
+- does the purpose playbook beat a generic one in blind pairwise comparison? [PENDING];
+- does the critic earn its extra calls? [PENDING];
+- do lessons add anything beyond fact memory? [PENDING].
 
-If an arm doesn't help, the README will say so.
+Where an arm didn't help, the README says so.
 
 **7. Why is the judge a different model family?**
 Models tend to prefer text that looks like their own output. In normal runs Qwen is one of the router's candidates, but the suite restricts generation to gpt-oss and Gemini (`generation_models` in `evals/suite.yaml`) precisely so that Qwen can judge briefs it didn't write. The judge is also blind to configs and switches, runs at temperature 0, and is calibrated against my hand labels with Cohen's κ rather than trusted on its own.
@@ -150,7 +150,7 @@ Finish and publish the ablation results, including the ones that don't flatter S
 **13. How did you use AI coding tools on this project?**
 Heavily, as an implementation assistant. I owned the design decisions (the ADRs record them), reviewed every PR, and merged all of them myself. The commit history and PR descriptions show the process: one PR per change, with before → after test and coverage numbers. The README says so too.
 
-**14. Why should anyone trust a free-tier eval with n = 3?**
+**14. Why should anyone trust a free-tier eval with n = 2 per cell?**
 They shouldn't over-trust it, and the report won't ask them to. Every number comes with n and a range, wins only count when both position orders agree, the judge is calibrated against human labels, and a "Threats to validity" section lists the limits: small n, judge bias, facts drifting over time, one suite and free-tier model variance.
 
 **15. What happens when sources disagree or go stale?**
@@ -172,8 +172,8 @@ Streamlit Cloud runs the pinned `requirements.txt` set, which CI tests exactly. 
 | 16–50 / 19k–58k | LLM calls / tokens per run across the 12 runs | same command |
 | 42 | Runs in the ablation suite design | `evals/suite.yaml` |
 | ≥ 90% | Coverage floor enforced in CI | `pytest -q --cov=scout --cov-fail-under=90` |
-| after v1.0 eval results | Ground-truth recall per config (median, range, n) | `python -m scout eval score examples/evals/ablation-v1` |
-| after v1.0 eval results | Claim-support rate (judge) | same command |
-| after v1.0 eval results | Purpose-aware vs generic: wins / ties / losses | same command |
-| after v1.0 eval results | Judge–human agreement: % and Cohen's κ, n | same command |
-| after v1.0 eval results | Cold → warm deltas (LLM calls, tool calls, tokens, facts reused) | `python -m scout eval report examples/evals/ablation-v1` |
+| [PENDING] | Ground-truth recall per config (median, range, n) | `python -m scout eval score examples/evals/ablation-v1` |
+| [PENDING] | Claim-support rate (judge) | same command |
+| [PENDING] | Purpose-aware vs generic: wins / ties / losses | same command |
+| [PENDING] | Judge–human agreement: % and Cohen's κ, n | same command |
+| [PENDING] | Cold → warm deltas (LLM calls, tool calls, tokens, facts reused) | `python -m scout eval report examples/evals/ablation-v1` |

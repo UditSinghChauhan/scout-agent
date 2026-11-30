@@ -28,7 +28,7 @@ python -m scout eval report examples/evals/ablation-v1       # deterministic Mar
 
 Finished runs are kept in `examples/evals/<suite>/manifest.json` and skipped on the next invocation. Before each run, a pre-flight check compares the median cost of past runs with today's quota headroom, and stops cleanly with the reset time if the quota can't cover it. `--frozen-cache` shares one search and fetch cache across the whole suite, so every config sees the same web content. Each run's trace, report and metrics are committed under `examples/evals/<suite>/<config>/<task>/<rep>/` unless a privacy gate finds a key-shaped string or a personal-profile URL. Cassettes and memory databases stay local in `runs/evals/`. The ablation switches also work on single runs: `SCOUT_PLAYBOOK=generic`, `SCOUT_CRITIC=off`, `SCOUT_LESSONS=off` (or `scout run --playbook/--critic/--lessons`).
 
-**Status:** the suite is running on free-tier quota; its results are not committed yet.
+**Status:** v1.0 reports reps 1–2 (30 of the 42 scheduled runs, n = 2 per config and task). Rep 3 (12 runs) continues on free-tier quota and will be published as a v1.0.1 eval update. The README's [Results](../README.md#results) and [Threats to validity](../README.md#threats-to-validity) sections report the numbers and their limits.
 
 ## Scoring the suite
 
@@ -50,4 +50,4 @@ python -m scout eval score examples/evals/ablation-v1       # deterministic Mark
 
 The judge is `scoring.judge_model` in the suite file. It must not be a generation model, and it is blind to configs and switches. Its calls go through the router and the quota ledger with the same pre-flight as the suite, and are recorded to a local cassette. Results are appended to `examples/evals/<suite>/scores/`, so a re-run skips what is done and a partial suite can be scored. Human labels are committed in `evals/labels/<suite>/labels.jsonl`. The report lists how complete each input is and every missing item.
 
-**Status:** the scoring tools are built and tested; judge scores and hand labels will be published once the suite finishes.
+**Status:** v1.0 publishes ground-truth recall, judge scores and hand labels for reps 1–2 (`evals/ablation-v1-scores.md`). Rep 3 is scored in the v1.0.1 eval update.
