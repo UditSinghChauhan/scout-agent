@@ -190,7 +190,9 @@ def test_render_parts_split_for_section_feedback() -> None:
         ],
     )
     parts = render_parts(brief, ledger, "r")
-    assert "**Key takeaways**" in parts.header and "Sales prospect" in parts.header
+    assert "Sales prospect" in parts.header and "Score" not in parts.header
+    assert parts.verdict.startswith("**Score:** Fit 70/100")
+    assert parts.takeaways.startswith("**Key takeaways**") and "[1]" in parts.takeaways
     assert [t for t, _ in parts.sections] == ["Snapshot", "Risks"]
     assert parts.sections[1][1].startswith("_Nothing verified")
     assert parts.markdown() == render_markdown(brief, ledger, "r")
@@ -207,13 +209,13 @@ def test_purpose_labels() -> None:
 
 
 def test_metric_formatting() -> None:
-    from scout.ui import streamlit_app as app  # main() only runs under __main__
+    from scout.ui.showcase import fmt_value
 
-    assert app.fmt_metric("Tokens", 29723) == "29,723"
-    assert app.fmt_metric("Seconds", 56.4) == "56.4 s"
-    assert app.fmt_metric("Citation coverage", 100.0) == "100%"
-    assert app.fmt_metric("Citation coverage", 95.5) == "95.5%"
-    assert app.fmt_metric("Tool calls", None) == "–"
+    assert fmt_value(29723) == "29,723"
+    assert fmt_value(56.4, "s") == "56.4 s"
+    assert fmt_value(100.0, "%") == "100%"
+    assert fmt_value(95.5, "%") == "95.5%"
+    assert fmt_value(None) == "–"
 
 
 # --- insights from traces ----------------------------------------------------------------------
