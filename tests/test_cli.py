@@ -27,6 +27,17 @@ FIXTURES = Path(__file__).parent / "fixtures"
 DEMO_ID = "20260101-120000-demo"
 GOLDEN_EVENTS = FIXTURES / "cli" / "render_events.txt"
 runner = CliRunner()
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _usage_error(args: list[str]) -> tuple[int, str]:
+    """Exit code and plain-text output of a usage error.
+
+    typer renders errors in a Rich panel; on CI (GITHUB_ACTIONS) it forces a terminal, so the
+    text gets colour codes and is cut at 80 columns. A wide, colourless terminal keeps it whole.
+    """
+    result = runner.invoke(cli.app, args, env={"COLUMNS": "240", "NO_COLOR": "1"})
+    return result.exit_code, _ANSI.sub("", result.output)
 
 
 @pytest.fixture(autouse=True)
@@ -42,7 +53,9 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("SCOUT_CASSETTE", raising=False)
-    monkeypatch.setattr(cli.console, "width", 120)
+    # Writes to whatever sys.stdout is at print time (CliRunner's capture); no colour codes
+    # even when the environment forces a terminal (FORCE_COLOR, CI).
+    monkeypatch.setattr(cli, "console", Console(width=120, color_system=None))
 
 
 def _fake_orchestrators(monkeypatch: pytest.MonkeyPatch) -> list[FakeLLM]:
@@ -120,8 +133,8 @@ def test_eval_live_runs_each_task_then_scores(
 
 
 def test_eval_needs_a_source() -> None:
-    result = runner.invoke(cli.app, ["eval"])
-    assert result.exit_code == 2 and "--from-runs" in result.output
+    code, output = _usage_error(["eval"])
+    assert code == 2 and "--from-runs" in output
 
 
 # --- trace rendering -----------------------------------------------------------------------------
@@ -325,8 +338,8 @@ def test_eval_subcommands_fail_cleanly_on_a_missing_suite(tmp_path: Path) -> Non
 
 
 def test_eval_truth_needs_check() -> None:
-    result = runner.invoke(cli.app, ["eval", "truth"])
-    assert result.exit_code == 2 and "--check" in result.output
+    code, output = _usage_error(["eval", "truth"])
+    assert code == 2 and "--check" in output
 
 
 def test_print_outcome_says_when_to_resume(tmp_path: Path) -> None:
