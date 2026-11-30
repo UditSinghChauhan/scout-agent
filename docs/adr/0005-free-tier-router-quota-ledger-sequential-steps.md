@@ -16,7 +16,7 @@ Scout must run without paid keys. The free tiers it uses are small and per model
 
 - Runs survive provider outages and quota exhaustion mid-run, and the trace says exactly which model answered each call.
 - Free-tier use is predictable: `scout quota` shows today's usage, and the suite never starts a run the remaining quota cannot cover.
-- Runs are slow: waiting is often a third to a half of wall-clock time, which the UI reports separately as "Waiting" vs "Active".
+- Runs are slow: rate-limit waits took 29–58% of wall-clock time in the 5 committed runs that recorded them, which the UI reports separately as "Waiting" vs "Active".
 - **Why not parallel steps:** steps are not independent. The critic's verdict on step *n* (retry with a new approach, add a follow-up, mark unknown) changes what runs next; memory hits can answer later steps from facts the earlier ones stored; and the retry and follow-up budgets are per run. Under per-model limits of 30 requests and 8,000 tokens per minute, running steps concurrently would mostly turn into 429 waits and earlier quota exhaustion, not a faster brief. Parallelising independent steps is listed as future work, for when paid or higher limits make it pay off.
 
 ## Alternatives
