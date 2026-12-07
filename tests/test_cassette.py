@@ -322,6 +322,23 @@ def test_a_tool_error_replays_with_the_same_type_and_message(tmp_path: Path) -> 
     assert replayed.content == recorded.content and replayed.error == recorded.error
 
 
+def test_a_router_cooldown_replays_with_its_wait_and_kind(tmp_path: Path) -> None:
+    from scout.llm import CooldownError, LLMError
+
+    path = tmp_path / CASSETTE_FILE
+    request = llm_request([{"role": "user", "content": "hi"}], False, 0.2, "smart")
+    cooling = CooldownError("No LLM candidate available (x)", 30.0, daily=False)
+    with Cassette.record(path, {"run_id": "r"}) as cassette, pytest.raises(CooldownError):
+        CassetteBackend(cassette, FakeLLM([cooling])).chat(
+            model="", messages=request["messages"], json_mode=False, temperature=0.2
+        )
+    backend = CassetteBackend(Cassette.replay(path), routed=True)
+    with pytest.raises(CooldownError, match="No LLM candidate available") as replayed:
+        backend.chat(model="", messages=request["messages"], json_mode=False, temperature=0.2)
+    assert isinstance(replayed.value, LLMError)
+    assert (replayed.value.retry_after, replayed.value.daily) == (30.0, False)
+
+
 def test_a_miss_is_not_an_exception_the_stages_can_swallow() -> None:
     assert not issubclass(CassetteMissError, Exception)
 

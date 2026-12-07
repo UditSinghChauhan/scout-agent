@@ -13,17 +13,21 @@ recorded to a local cassette under ``runs/evals/<suite-id>/judge/``. Results are
 ``<suite-dir>/scores/{judgements,pairwise}.jsonl``, one line per finished call, so a re-run skips
 what is done and works on a partial suite. Before each call a pre-flight check makes sure the
 judge model has the quota left for it; otherwise the run pauses and says when the quota resets.
+A per-minute rate-limit cooldown of up to ``JUDGE_MAX_COOLDOWN_WAIT_S`` is waited out instead;
+a longer one pauses with its own reset time, and only a daily quota pauses until the next day.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
+import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, ClassVar, Literal, cast
 
@@ -31,6 +35,8 @@ from pydantic import BaseModel, model_validator
 
 from scout.cassette import Cassette, CassetteBackend, canonical_json
 from scout.config import (
+    JUDGE_MAX_COOLDOWN_WAIT_S,
+    JUDGE_MAX_COOLDOWN_WAITS,
     JUDGE_MAX_PROMPT_TOKENS,
     JUDGE_OUTPUT_TOKENS,
     JUDGE_SNIPPET_CHARS,
@@ -41,10 +47,18 @@ from scout.config import (
     git_commit,
     route_labels,
 )
-from scout.llm import LLM, DailyCapReachedError, LLMError, LLMValidationError, estimate_tokens
+from scout.llm import (
+    LLM,
+    CooldownError,
+    DailyCapReachedError,
+    LLMError,
+    LLMValidationError,
+    estimate_tokens,
+)
 from scout.memory.store import now_utc
 from scout.prompts import load_prompt, prompt_source
 from scout.quota import QuotaLedger
+from scout.router import DAILY_COOLDOWN_S
 from scout.schemas import Brief
 from scout.suite import BackendFactory, Manifest, router_backend, suite_lock
 from scout.suite_briefs import SavedBrief, domain, open_suite, saved_briefs, text_sha
@@ -266,6 +280,18 @@ def pairs(manifest: Manifest) -> list[tuple[str, int]]:
     return [(t.id, rep) for t in spec.tasks for rep in range(1, repeats + 1)]
 
 
+PauseKind = Literal["daily", "rate_limit", "error"]
+
+
+@dataclass(frozen=True)
+class Pause:
+    """Why a judge run stops early, and when the judge model can be used again (if known)."""
+
+    reason: str
+    kind: PauseKind
+    resets_at: datetime | None
+
+
 @dataclass
 class JudgeOutcome:
     """What one ``eval judge`` invocation did."""
@@ -274,6 +300,7 @@ class JudgeOutcome:
     already: int = 0
     skipped: list[str] = field(default_factory=list)  # "<item>: <why>", not saved
     paused: str | None = None
+    pause_kind: PauseKind | None = None
     resets: dict[str, datetime] = field(default_factory=dict)
 
 
@@ -290,6 +317,7 @@ class JudgeRunner:
         backend_factory: BackendFactory | None = None,
         notify: Callable[[str], None] = logger.info,
         now: Callable[[], datetime] = now_utc,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.suite_dir = suite_dir
         self.manifest = open_suite(suite_dir)
@@ -306,6 +334,8 @@ class JudgeRunner:
         self.backend_factory = backend_factory or router_backend
         self.notify = notify
         self.now = now
+        self.sleep = sleep
+        self.provider = judge_model.partition("/")[0]
         self.work = settings.runs_dir / "evals" / self.manifest.suite
         self.scores = scores_dir(suite_dir)
         self._llm: LLM | None = None
@@ -418,48 +448,96 @@ class JudgeRunner:
                     f"JUDGE_MAX_PROMPT_TOKENS ({JUDGE_MAX_PROMPT_TOKENS})"
                 )
                 continue
-            reason = self._preflight(job)
-            if reason is None:
-                reason = self._call(job, outcome)
-            if reason is not None:
-                outcome.paused = reason
-                provider = self.judge_model.partition("/")[0]
-                outcome.resets = {provider: self.ledger.next_reset(provider)}
+            pause = self._preflight(job) or self._call(job, outcome)
+            if pause is not None:
+                outcome.paused, outcome.pause_kind = pause.reason, pause.kind
+                if pause.resets_at is not None:
+                    outcome.resets = {self.provider: pause.resets_at}
                 break
         return outcome
 
-    def _preflight(self, job: Job) -> str | None:
-        """None if the judge model has quota left today for this call, else why not."""
+    def _preflight(self, job: Job) -> Pause | None:
+        """None if the judge model has quota left today for this call, else a daily pause."""
         need = estimate_tokens(job.prompt) + JUDGE_OUTPUT_TOKENS
         requests, tokens = self.ledger.headroom([self.judge_model], QUOTA_SKIP_RATIO)
         if requests >= 1 and tokens >= need:
             return None
-        return (
+        return self._daily_pause(
             f"pre-flight: {job.label} needs 1 request and ~{need} tokens; {self.judge_model} has "
             f"{requests} requests and {tokens} tokens left today below {QUOTA_SKIP_RATIO:.0%} "
             "of its daily caps"
         )
 
-    def _call(self, job: Job, outcome: JudgeOutcome) -> str | None:
-        """Make one judge call and save it; returns why the run must pause, if it must."""
+    def _call(self, job: Job, outcome: JudgeOutcome) -> Pause | None:
+        """Make one judge call and save it; returns why the run must pause, if it must.
+
+        A per-minute cooldown of up to ``JUDGE_MAX_COOLDOWN_WAIT_S`` is waited out and the call
+        retried (at most ``JUDGE_MAX_COOLDOWN_WAITS`` times); a daily quota pauses at once.
+        """
         messages = [
             {"role": "system", "content": job.prompt},
             {"role": "user", "content": "Judge now. JSON only."},
         ]
-        try:
-            reply = self.llm().complete_json(messages, job.schema, include_schema=False)
-        except DailyCapReachedError as exc:
-            return f"{job.label}: the judge model reached its daily cap ({exc})"
-        except LLMValidationError as exc:
-            outcome.skipped.append(f"{job.label}: invalid reply after one repair ({exc})")
-            self.notify(f"skipped {job.label}: invalid reply after one repair")
+        for waits in range(JUDGE_MAX_COOLDOWN_WAITS + 1):
+            try:
+                reply = self.llm().complete_json(messages, job.schema, include_schema=False)
+            except DailyCapReachedError as exc:
+                return self._daily_pause(
+                    f"{job.label}: the judge model reached its daily cap ({exc})"
+                )
+            except CooldownError as exc:
+                wait = self._cooldown_wait(exc, waits)
+                if wait is None:
+                    return self._cooldown_pause(job, exc, waits)
+                self.notify(
+                    f"{self.judge_model} is rate limited (per-minute cooldown of "
+                    f"{exc.retry_after:.0f} s): waiting {wait:.0f} s"
+                )
+                self.sleep(wait)
+                continue
+            except LLMValidationError as exc:
+                outcome.skipped.append(f"{job.label}: invalid reply after one repair ({exc})")
+                self.notify(f"skipped {job.label}: invalid reply after one repair")
+                return None
+            except LLMError as exc:
+                return Pause(f"{job.label}: {exc}", "error", None)
+            append_jsonl(self.scores / job.file, job.to_record(reply))
+            outcome.judged.append(job.label)
+            self.notify(f"judged {job.label}")
             return None
-        except LLMError as exc:
-            return f"{job.label}: {exc}"
-        append_jsonl(self.scores / job.file, job.to_record(reply))
-        outcome.judged.append(job.label)
-        self.notify(f"judged {job.label}")
-        return None
+        raise AssertionError("unreachable")  # pragma: no cover - the last wait always pauses
+
+    @staticmethod
+    def _cooldown_wait(exc: CooldownError, waits: int) -> float | None:
+        """Seconds to wait out a cooldown before retrying, or None if the run must pause."""
+        if exc.daily or exc.retry_after > JUDGE_MAX_COOLDOWN_WAIT_S:
+            return None
+        if waits >= JUDGE_MAX_COOLDOWN_WAITS:
+            return None
+        return math.ceil(exc.retry_after) + 1.0  # a second of margin past the cooldown's end
+
+    def _cooldown_pause(self, job: Job, exc: CooldownError, waits: int) -> Pause:
+        """The pause for a cooldown the judge does not wait out, with its real reset time."""
+        if exc.daily:
+            reported = exc.retry_after < DAILY_COOLDOWN_S  # else the provider gave no reset time
+            return Pause(
+                f"{job.label}: {self.judge_model} used up its daily quota ({exc})",
+                "daily",
+                self.now() + timedelta(seconds=exc.retry_after)
+                if reported
+                else self.ledger.next_reset(self.provider),
+            )
+        reason = (
+            f"{job.label}: {self.judge_model} is rate limited "
+            f"(per-minute cooldown of {exc.retry_after:.0f} s)"
+        )
+        if waits:
+            reason += f", still after waiting {waits} times"
+        return Pause(reason, "rate_limit", self.now() + timedelta(seconds=exc.retry_after))
+
+    def _daily_pause(self, reason: str) -> Pause:
+        """A pause until the judge provider's next quota day (from the quota ledger)."""
+        return Pause(reason, "daily", self.ledger.next_reset(self.provider))
 
     def llm(self) -> LLM:
         """The judge's LLM client, created (with its cassette) on the first call."""

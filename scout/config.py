@@ -372,6 +372,10 @@ JUDGE_TEMPERATURE = 0.0  # the judge should give the same verdict for the same i
 JUDGE_SNIPPET_CHARS = 400
 JUDGE_MAX_PROMPT_TOKENS = 5_500
 JUDGE_OUTPUT_TOKENS = 1_500  # pre-flight allowance for one judge reply
+# A judge call that meets a per-minute cooldown (longer than router_max_wait_s) waits it out, up
+# to this long and this many times per call, instead of pausing; a daily quota always pauses.
+JUDGE_MAX_COOLDOWN_WAIT_S = 60.0
+JUDGE_MAX_COOLDOWN_WAITS = 5
 # Purpose-aware vs generic: the pair of configs the pairwise judge compares (task x repeat).
 PAIRWISE_CONFIGS = ("purpose_aware", "generic")
 

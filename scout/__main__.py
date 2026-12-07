@@ -36,6 +36,7 @@ from scout.config import (
 
 if TYPE_CHECKING:
     from scout.events import Event
+    from scout.judge import JudgeOutcome
     from scout.suite import SuiteOutcome
 
 app = typer.Typer(add_completion=False, help="Scout: purpose-aware company research agent.")
@@ -651,17 +652,29 @@ def eval_judge(
     except (SuiteError, JudgeError) as exc:
         console.print(f"[red]{exc}[/]", markup=False)
         raise typer.Exit(1) from exc
+    _print_judge_outcome(outcome)
+
+
+def _print_judge_outcome(outcome: JudgeOutcome) -> None:
+    """Summarise a judge invocation: progress, and why (per-minute or daily) and until when."""
     console.print(
         f"[bold]Judged {len(outcome.judged)}[/] ({outcome.already} already done, "
         f"{len(outcome.skipped)} skipped)"
     )
     for line in outcome.skipped:
         console.print(f"skipped {line}", markup=False, highlight=False)
-    if outcome.paused:
-        console.print(f"Paused: {outcome.paused}", markup=False, highlight=False)
-        for provider, at in outcome.resets.items():
-            console.print(f"  {provider} quota resets {at.astimezone():%Y-%m-%d %H:%M %Z}")
+    if not outcome.paused:
+        return
+    console.print(f"Paused: {outcome.paused}", markup=False, highlight=False)
+    for provider, at in outcome.resets.items():
+        if outcome.pause_kind == "rate_limit":
+            console.print(f"  {provider} rate limit clears {at.astimezone():%Y-%m-%d %H:%M:%S %Z}")
+        else:
+            console.print(f"  {provider} daily quota resets {at.astimezone():%Y-%m-%d %H:%M %Z}")
+    if outcome.resets:
         console.print("Re-run the same command after the reset to continue.")
+    else:
+        console.print("Fix the cause above, then re-run the same command to continue.")
 
 
 @eval_app.command("label")
