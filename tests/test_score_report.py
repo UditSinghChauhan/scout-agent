@@ -171,12 +171,26 @@ def test_score_report_states_completeness_and_lists_missing_items(tmp_path: Path
     assert "| all | 5 | 80 |" in report
 
 
+def test_score_report_totals_each_config_over_its_briefs(tmp_path: Path) -> None:
+    suite_dir, truth_dir, labels_dir = build(tmp_path)
+    report = render_score_report(suite_dir, truth_dir, labels_dir)
+    # Every brief has three judged claims: T1 supported, S1C1 partial, S2C1 unsupported. Recall
+    # is known for sales-zoho only (2 of 3 key facts); competitor-unstop has no ground truth.
+    assert (
+        "| purpose_aware | 4 | 66.7 (66.7–66.7) | 12 | 4 (33.3%) | 4 (33.3%) | 4 (33.3%) |"
+        in report
+    )
+    assert "| generic | 3 | 66.7 (66.7–66.7) | 9 | 3 (33.3%) | 3 (33.3%) | 3 (33.3%) |" in report
+    assert "| all | 10 | 66.7 (66.7–66.7) | 30 | 10 (33.3%) | 10 (33.3%) | 10 (33.3%) |" in report
+
+
 def test_scores_of_a_suite_with_nothing_judged_yet(tmp_path: Path) -> None:
     suite_dir = write_suite(tmp_path)
     report = render_score_report(suite_dir, tmp_path / "no-truth", tmp_path / "no-labels")
     assert "- Claim support: 0 of 12 briefs judged." in report
     assert "- Judge: none yet." in report and "- labels: none collected yet" in report
     assert "| all | 0 | n/a | n/a |" in report
+    assert "| purpose_aware | 4 | n/a | 0 | n/a | n/a | n/a |" in report
 
 
 def test_eval_score_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

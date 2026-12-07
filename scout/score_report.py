@@ -255,6 +255,48 @@ def _cells(data: Inputs) -> list[str]:
     ]
 
 
+def _share(count: int, whole: int) -> str:
+    """``count (pct%)``, or n/a when nothing was judged."""
+    return "n/a" if whole == 0 else f"{count} ({number(percent(count, whole))}%)"
+
+
+def _config_row(data: Inputs, name: str, briefs: Sequence[SavedBrief]) -> list[str]:
+    verdicts: Counter[str] = Counter(
+        v["verdict"]
+        for b in briefs
+        if (record := data.support.get(b.run_id)) is not None
+        for v in record["verdicts"]
+    )
+    total = sum(verdicts.values())
+    return [
+        name,
+        str(len(briefs)),
+        spread(_recall(data, b) for b in briefs),
+        str(total),
+        *(_share(verdicts[v], total) for v in VERDICTS),
+    ]
+
+
+def _configs(data: Inputs) -> list[str]:
+    briefs = list(data.briefs.values())
+    rows = [
+        _config_row(data, config, [b for b in briefs if b.key.config == config])
+        for config in data.manifest.spec.configs
+    ]
+    rows.append(_config_row(data, "all", briefs))
+    header = ["config", "briefs", "key-fact recall %", "claims judged", *VERDICTS]
+    return [
+        "## Per config",
+        "",
+        *table(header, rows),
+        "",
+        "Recall is `median (min–max)` over the config's briefs across all tasks (tasks have "
+        "different key facts; the table above is the per-task view). Support pools every judged "
+        "claim of the config's briefs, so a brief with more claims weighs more.",
+        "",
+    ]
+
+
 def _pairwise(data: Inputs) -> list[str]:
     totals: Counter[str] = Counter()
     rows = []
@@ -388,6 +430,7 @@ def render_score_report(suite_dir: Path, truth_dir: Path, labels_dir: Path) -> s
     lines = [
         *_header(data),
         *_cells(data),
+        *_configs(data),
         *_pairwise(data),
         *_agreement(data),
         *_missing(data),

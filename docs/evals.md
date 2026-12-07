@@ -44,7 +44,7 @@ python -m scout eval score examples/evals/ablation-v1       # deterministic Mark
 - **Key-fact recall** (no LLM): the share of each task's hand-checked key facts that any claim states, by match rules. Section names are ignored, so generic briefs are scored the same way.
   - **Numbers**: a `value` or a list of accepted `values`, within a tolerance. "18,000", "18k" and "18 thousand" are the same; currency and `%` must match.
   - **Text**: every `all_of` keyword and, if given, at least one `any_of` keyword (case and accent insensitive).
-- **Claim support**: one judge call per brief returns `supported`, `partial` or `unsupported` for each claim against the snippets it cites.
+- **Claim support**: one judge call per brief returns `supported`, `partial` or `unsupported` for each claim against the snippets it cites. The report gives it per config × task and, pooled over each config's claims, in all three categories.
 - **Purpose-aware vs generic**: per task and repeat, the judge compares the two briefs against the goal twice, with positions swapped. A win or loss counts only when both orders agree.
 - **Judge–human agreement**: percent and Cohen's κ against `scout eval label`, a stratified sample of claims shown one at a time with their snippets and domains only (no config, run id or verdict).
 
