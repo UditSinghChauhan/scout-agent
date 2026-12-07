@@ -30,6 +30,7 @@ from scout.llm import (
     CandidateUnavailableError,
     ChatBackend,
     ChatResult,
+    CooldownError,
     DailyCapReachedError,
     LLMError,
     Message,
@@ -233,7 +234,11 @@ class RouterBackend:
         self._active[tier] = cand.label
 
     def _exhausted(self, candidates: list[Candidate], reason: str) -> LLMError:
-        """Error when no candidate is usable: transient if one cools down soon, else fatal."""
+        """Error when no candidate is usable: transient if one cools down soon, else fatal.
+
+        A longer cooldown is a :class:`CooldownError` that says how long, and whether it is a
+        daily quota, so a caller that can afford to wait (the judge) does not have to stop.
+        """
         now = self.clock()
         waits = [
             self._state[c.label].cooldown_until - now
@@ -245,4 +250,13 @@ class RouterBackend:
             return TransientLLMError(
                 f"all candidates cooling down ({reason})", max(soonest, 0.0), "all candidates"
             )
-        return LLMError(f"No LLM candidate available ({reason or 'none configured'})")
+        message = f"No LLM candidate available ({reason or 'none configured'})"
+        if math.isinf(soonest):
+            return LLMError(message)
+        cooling = [
+            st
+            for c in candidates
+            if (st := self._state.get(c.label)) and not st.disabled and st.cooldown_until > now
+        ]
+        daily = all(st.reason == "daily quota" for st in cooling)
+        return CooldownError(message, soonest, daily=daily)

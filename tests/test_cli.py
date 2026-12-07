@@ -359,3 +359,46 @@ def test_print_outcome_says_when_to_resume(tmp_path: Path) -> None:
     text = buffer.getvalue()
     assert "1/4 runs done (1 this time)" in text and "Skipped (cold run missing): b" in text
     assert "Paused: pre-flight: x" in text and "groq quota resets" in text
+
+
+@pytest.mark.parametrize(
+    "kind, expected, absent",
+    [
+        ("rate_limit", "groq rate limit clears", "quota resets"),
+        ("daily", "groq daily quota resets", "rate limit clears"),
+    ],
+)
+def test_judge_pause_names_its_reason_and_reset(kind: str, expected: str, absent: str) -> None:
+    from datetime import UTC, datetime
+
+    from scout.judge import JudgeOutcome
+
+    outcome = JudgeOutcome(judged=["a"], paused="support x: why", pause_kind=kind)  # type: ignore[arg-type]
+    outcome.resets = {"groq": datetime(2026, 1, 1, tzinfo=UTC)}
+    buffer = io.StringIO()
+    original = cli.console
+    cli.console = Console(file=buffer, width=200, color_system=None)
+    try:
+        cli._print_judge_outcome(outcome)
+    finally:
+        cli.console = original
+    text = buffer.getvalue()
+    assert "Judged 1 (0 already done, 0 skipped)" in text and "Paused: support x: why" in text
+    assert expected in text and absent not in text
+    assert "Re-run the same command after the reset to continue." in text
+
+
+def test_judge_error_pause_has_no_reset_time() -> None:
+    from scout.judge import JudgeOutcome
+
+    outcome = JudgeOutcome(paused="support x: HTTP 401", pause_kind="error")
+    buffer = io.StringIO()
+    original = cli.console
+    cli.console = Console(file=buffer, width=200, color_system=None)
+    try:
+        cli._print_judge_outcome(outcome)
+    finally:
+        cli.console = original
+    text = buffer.getvalue()
+    assert "Paused: support x: HTTP 401" in text and "resets" not in text
+    assert "Fix the cause above, then re-run the same command to continue." in text

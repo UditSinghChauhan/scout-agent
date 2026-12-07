@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,8 +23,15 @@ from scout.judge import (
     read_jsonl,
     support_schema,
 )
-from scout.llm import LLM, DailyCapReachedError, LLMValidationError
+from scout.llm import (
+    LLM,
+    DailyCapReachedError,
+    LLMValidationError,
+    QuotaExhaustedError,
+    TransientLLMError,
+)
 from scout.quota import QuotaLedger
+from scout.router import RouterBackend
 from scout.schemas import Brief
 from scout.suite import SuiteError
 from tests.fakes import FakeLLM
@@ -44,6 +54,7 @@ def runner(
     judge: FakeJudge,
     ledger: QuotaLedger | None = None,
     backend_factory: RouterFactory | None = None,
+    **kwargs: Any,
 ) -> JudgeRunner:
     return JudgeRunner(
         suite_dir,
@@ -51,7 +62,42 @@ def runner(
         judge_settings(tmp_path),
         ledger=ledger if ledger is not None else make_ledger(tmp_path),
         backend_factory=backend_factory or RouterFactory(judge.fake),
+        **kwargs,
     )
+
+
+class FakeClock:
+    """The router's monotonic clock; the judge's ``sleep`` advances it instead of waiting."""
+
+    def __init__(self) -> None:
+        self.t = 0.0
+        self.slept: list[float] = []
+
+    def __call__(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.t += seconds
+
+
+class ClockedRouterFactory(RouterFactory):
+    """The real router (fake backends) on a fake clock, so a cooldown ends when the judge sleeps."""
+
+    def __init__(self, judge: FakeJudge, clock: FakeClock) -> None:
+        super().__init__(judge.fake)
+        self.clock = clock
+
+    def __call__(
+        self, settings: Settings, models: Sequence[str], quota: QuotaLedger | None
+    ) -> RouterBackend:
+        router = super().__call__(settings, models, quota)
+        assert isinstance(router, RouterBackend)
+        router.clock = self.clock
+        return router
+
+
+NOW = datetime(2026, 12, 7, 13, 0, tzinfo=UTC)
 
 
 # --- swap consistency ----------------------------------------------------------------------------
@@ -254,7 +300,96 @@ def test_the_daily_cap_mid_run_pauses_the_judge(tmp_path: Path) -> None:
     outcome = runner(tmp_path, suite_dir, judge).run()
     assert outcome.judged == ["support purpose_aware/sales-zoho/1"]
     assert outcome.paused is not None and "daily cap" in outcome.paused
+    assert outcome.pause_kind == "daily"
     assert len(read_jsonl(suite_dir / "scores" / JUDGEMENTS_FILE)) == 1
+
+
+def test_a_short_rate_limit_cooldown_is_waited_out(tmp_path: Path) -> None:
+    # Groq's per-minute limit: a 429 asking for 30 s puts the only judge candidate in a 30 s
+    # cooldown, which the router does not wait out (over router_max_wait_s). The judge must.
+    suite_dir = write_suite(tmp_path)
+    judge, clock = FakeJudge(), FakeClock()
+    judge.fake.add(TransientLLMError("429 tokens per minute (TPM)", retry_after=30))
+    notes: list[str] = []
+    outcome = runner(
+        tmp_path,
+        suite_dir,
+        judge,
+        backend_factory=ClockedRouterFactory(judge, clock),
+        sleep=clock.sleep,
+        notify=notes.append,
+    ).run()
+    assert outcome.paused is None and outcome.pause_kind is None and outcome.skipped == []
+    assert clock.slept == [31.0]  # the cooldown plus a second of margin, once
+    assert outcome.judged[0] == "support purpose_aware/sales-zoho/1"
+    assert any("rate limited" in n and "waiting 31 s" in n for n in notes)
+    saved = read_jsonl(suite_dir / "scores" / JUDGEMENTS_FILE)
+    assert saved[0]["key"] == "purpose_aware/sales-zoho/1"
+
+
+def test_a_long_rate_limit_cooldown_pauses_with_its_own_reset(tmp_path: Path) -> None:
+    suite_dir = write_suite(tmp_path)
+    judge, clock = FakeJudge(), FakeClock()
+    judge.fake.add(TransientLLMError("429 requests per minute (RPM)", retry_after=90))
+    outcome = runner(
+        tmp_path,
+        suite_dir,
+        judge,
+        backend_factory=ClockedRouterFactory(judge, clock),
+        sleep=clock.sleep,
+        now=lambda: NOW,
+    ).run()
+    assert clock.slept == [] and outcome.judged == []
+    assert outcome.pause_kind == "rate_limit"
+    assert outcome.paused == (
+        f"support purpose_aware/sales-zoho/1: {JUDGE} is rate limited (per-minute cooldown of 90 s)"
+    )
+    assert outcome.resets == {"groq": NOW + timedelta(seconds=90)}
+
+
+def test_a_cooldown_that_keeps_coming_back_pauses_after_the_last_wait(tmp_path: Path) -> None:
+    suite_dir = write_suite(tmp_path)
+    judge, clock = FakeJudge(), FakeClock()
+    judge.fake.add(*[TransientLLMError("429 TPM", retry_after=30) for _ in range(6)])
+    outcome = runner(
+        tmp_path,
+        suite_dir,
+        judge,
+        backend_factory=ClockedRouterFactory(judge, clock),
+        sleep=clock.sleep,
+    ).run()
+    assert clock.slept == [31.0] * 5 and outcome.judged == []
+    assert outcome.pause_kind == "rate_limit"
+    assert outcome.paused is not None and outcome.paused.endswith("still after waiting 5 times")
+
+
+@pytest.mark.parametrize("reported", [3600.0, None])
+def test_a_provider_daily_quota_pauses_with_the_daily_reset(
+    tmp_path: Path, reported: float | None
+) -> None:
+    # Groq's tokens-per-day limit: the router sits the judge out until the reported reset, or
+    # for a day when the provider reports none (then the ledger's quota day says when).
+    suite_dir = write_suite(tmp_path)
+    judge, clock = FakeJudge(), FakeClock()
+    judge.fake.add(QuotaExhaustedError("tokens per day (TPD)", reset_after=reported))
+    quota = make_ledger(tmp_path)
+    outcome = runner(
+        tmp_path,
+        suite_dir,
+        judge,
+        ledger=quota,
+        backend_factory=ClockedRouterFactory(judge, clock),
+        sleep=clock.sleep,
+        now=lambda: NOW,
+    ).run()
+    assert clock.slept == [] and outcome.judged == []
+    assert outcome.pause_kind == "daily"
+    assert outcome.paused is not None
+    assert outcome.paused.startswith(
+        f"support purpose_aware/sales-zoho/1: {JUDGE} used up its daily"
+    )
+    expected = NOW + timedelta(seconds=reported) if reported else quota.next_reset("groq")
+    assert outcome.resets == {"groq": expected}
 
 
 def test_a_judge_that_generated_the_briefs_is_refused(tmp_path: Path) -> None:

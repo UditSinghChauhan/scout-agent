@@ -74,6 +74,19 @@ class DailyCapReachedError(LLMError):
     """Every candidate of the tier is at its share of the daily cap (quota ledger)."""
 
 
+class CooldownError(LLMError):
+    """No candidate is usable until a cooldown longer than the router waits for ends.
+
+    ``retry_after`` is the seconds until the first candidate is back. ``daily`` is True when every
+    cooling candidate sits out a daily quota, and False when one only waits out a per-minute limit.
+    """
+
+    def __init__(self, message: str, retry_after: float, daily: bool = False) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+        self.daily = daily
+
+
 class CandidateUnavailableError(LLMError):
     """401/403/404: this provider or model cannot be used in this run."""
 

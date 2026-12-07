@@ -503,6 +503,30 @@ def test_router_all_exhausted_raises_llm_error() -> None:
         chat(r)
 
 
+def test_router_says_how_long_and_why_every_candidate_cools_down() -> None:
+    from scout.llm import CooldownError
+
+    def minute() -> FakeLLM:
+        return FakeLLM([TransientLLMError("429", retry_after=45)])
+
+    def day() -> FakeLLM:
+        return FakeLLM([QuotaExhaustedError("TPD", reset_after=600)])
+
+    clock = Clock()
+    with pytest.raises(CooldownError, match="No LLM candidate available") as rate:
+        chat(router(clock, a=minute(), b=minute(), c=minute()))
+    assert rate.value.retry_after == 45 and rate.value.daily is False
+
+    with pytest.raises(CooldownError) as daily:
+        chat(router(clock, a=day(), b=day(), c=day()))
+    assert daily.value.retry_after == 600 and daily.value.daily is True
+
+    # One candidate on a daily quota, the others on a per-minute limit: not a daily pause.
+    with pytest.raises(CooldownError) as mixed:
+        chat(router(clock, a=day(), b=minute(), c=minute()))
+    assert mixed.value.retry_after == 45 and mixed.value.daily is False
+
+
 def test_router_uses_tier_order() -> None:
     r = router(Clock(), a=FakeLLM(["a"]), b=FakeLLM(["b"]))
     assert chat(r, "fast").model == "model-b"

@@ -30,6 +30,7 @@ from scout.llm import (
     CandidateUnavailableError,
     ChatBackend,
     ChatResult,
+    CooldownError,
     DailyCapReachedError,
     DeadlineExceededError,
     LLMError,
@@ -51,6 +52,7 @@ _LLM_ERRORS: dict[str, type[LLMError]] = {
     for cls in (
         LLMError,
         CandidateUnavailableError,
+        CooldownError,
         DailyCapReachedError,
         DeadlineExceededError,
         QuotaExhaustedError,
@@ -119,7 +121,7 @@ def _named_error(type_name: str, message: str) -> Exception:
 def _error_entry(exc: BaseException) -> dict[str, Any]:
     """Serializable description of an exception."""
     entry: dict[str, Any] = {"type": type(exc).__name__, "message": str(exc)}
-    for attr in ("retry_after", "reset_after", "model"):
+    for attr in ("retry_after", "reset_after", "model", "daily"):
         if getattr(exc, attr, None) is not None:
             entry[attr] = getattr(exc, attr)
     return entry
@@ -133,6 +135,8 @@ def _rebuild_llm_error(entry: dict[str, Any]) -> Exception:
         return TransientLLMError(message, entry.get("retry_after"), entry.get("model"))
     if cls is QuotaExhaustedError:
         return QuotaExhaustedError(message, entry.get("reset_after"))
+    if cls is CooldownError:
+        return CooldownError(message, entry.get("retry_after", 0.0), bool(entry.get("daily")))
     if cls is not None:
         return cls(message)
     return _named_error(entry["type"], message)
