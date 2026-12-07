@@ -100,16 +100,16 @@ Across the 12 committed runs the verifier flagged 23 claims and withheld 8.
 It guarantees that the quoted words exist in text Scout retrieved for that URL, normalised for case, whitespace and quote styles. It does **not** guarantee that the claim paraphrases the snippet faithfully, or that the source itself is right. The blind judge and the hand labels measure the first; nothing in Scout can measure the second.
 
 **4. How do you know the briefs are accurate?**
-Citation and numeric fidelity are checked on every run. Accuracy comes from the ablation suite at 2 repeats per cell: [PENDING: key-fact recall, claim-support rate and judge–human κ, each with n]. Each comes with its limits: the README's "Threats to validity" lists them.
+Citation and numeric fidelity are checked on every run. Accuracy comes from the ablation suite at 2 repeats per cell: key-fact recall is low (10% median, 0–33.3%, over 30 briefs); the judge found 34.1% of 217 claims supported, 48.4% partial and 17.5% unsupported; and the judge agrees with my hand labels on 67.5% of 40 claims (κ = 0.46). The code checks guarantee that each claim's snippet exists in retrieved text and its numbers appear there; the judge measures whether the claim reads the snippet faithfully, and that is where the briefs fall short. Each comes with its limits: the README's "Threats to validity" lists them.
 
 **5. Is the learning effect real?**
-The mechanism is real and visible in traces: recalled facts, memory-answered steps and injected lessons. The evidence so far is one run pair. Asking the same interview question twice, the second run reused 12 facts instead of 6 and used 8 tool calls instead of 12, with 49% less active time. One pair is an anecdote, which is why the suite repeats cold → warm per task and reports cache-independent deltas (LLM calls, tool calls, tokens, facts reused) first: [PENDING: median deltas, n pairs].
+The mechanism is real and visible in traces: recalled facts, memory-answered steps and injected lessons. The evidence so far is one run pair. Asking the same interview question twice, the second run reused 12 facts instead of 6 and used 8 tool calls instead of 12, with 49% less active time. One pair is an anecdote, which is why the suite repeats cold → warm per task and reports cache-independent deltas (LLM calls, tool calls, tokens, facts reused) first. Over 6 cold → warm pairs with lessons, the medians are −6 LLM calls (−15 to +9), −4 tool calls (−8 to −1), flat tokens (−17,040 to +21,414) and +5 facts reused (1 to 6). Tool calls fell in every pair; LLM calls and tokens did not.
 
 **6. What did the ablations show?**
 The suite asks three questions; at 2 repeats per cell the answers are:
-- does the purpose playbook beat a generic one in blind pairwise comparison? [PENDING];
-- does the critic earn its extra calls? [PENDING];
-- do lessons add anything beyond fact memory? [PENDING].
+- does the purpose playbook beat a generic one in blind pairwise comparison? Yes, 5 wins, 1 tie, 0 losses over 6 pairs (12 of 18 scheduled comparisons; rep 3 in progress). But its claims were judged supported less often (21.4% vs 60.6%);
+- does the critic earn its extra calls? Not measurably: without it, runs used about half the LLM calls with the same recall and a similar support split;
+- do lessons add anything beyond fact memory? Not clearly: higher recall (16.6% vs 11.1% median) and more supported claims, but also more unsupported ones, all inside the ranges.
 
 Where an arm didn't help, the README says so.
 
@@ -172,8 +172,8 @@ Streamlit Cloud runs the pinned `requirements.txt` set, which CI tests exactly. 
 | 16–50 / 19k–58k | LLM calls / tokens per run across the 12 runs | same command |
 | 42 | Runs in the ablation suite design | `evals/suite.yaml` |
 | ≥ 90% | Coverage floor enforced in CI | `pytest -q --cov=scout --cov-fail-under=90` |
-| [PENDING] | Ground-truth recall per config (median, range, n) | `python -m scout eval score examples/evals/ablation-v1` |
-| [PENDING] | Claim-support rate (judge) | same command |
-| [PENDING] | Purpose-aware vs generic: wins / ties / losses | same command |
-| [PENDING] | Judge–human agreement: % and Cohen's κ, n | same command |
-| [PENDING] | Cold → warm deltas (LLM calls, tool calls, tokens, facts reused) | `python -m scout eval report examples/evals/ablation-v1` |
+| 5% (0–11.1) / 5% (0–11.1) | Ground-truth recall, purpose-aware / generic (median, range; n = 6 briefs each) | `python -m scout eval score examples/evals/ablation-v1` |
+| 34.1 / 48.4 / 17.5% | Claims supported / partial / unsupported (judge, 217 claims) | same command |
+| 5 / 1 / 0 | Purpose-aware vs generic: wins / ties / losses (6 pairs; 12 of 18 comparisons, rep 3 in progress) | same command |
+| 67.5%, κ = 0.46 | Judge–human agreement, n = 40 | same command |
+| −6 / −4 / flat / +5 | Cold → warm medians: LLM calls / tool calls / tokens / facts reused (6 pairs, with lessons) | `python -m scout eval report examples/evals/ablation-v1` |

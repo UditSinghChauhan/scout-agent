@@ -1,6 +1,6 @@
 # Scout v1.0.0
 
-Released [PENDING: release date]. The first tagged release of Scout, an agent that researches a company for a stated purpose (sales prospecting, competitor analysis or interview prep), cites every claim to text it actually retrieved, checks its own work and learns with use.
+Unreleased: the date is set when v1.0.0 is tagged. The first tagged release of Scout, an agent that researches a company for a stated purpose (sales prospecting, competitor analysis or interview prep), cites every claim to text it actually retrieved, checks its own work and learns with use.
 
 ## Highlights
 
@@ -18,14 +18,17 @@ Suite `ablation-v1`, reps 1–2: 30 runs, n = 2 per config and task. Rep 3 is in
 
 | Measure | Result |
 |---|---|
-| Key-fact recall, purpose-aware (median, range, n) | [PENDING] |
-| Key-fact recall, generic (median, range, n) | [PENDING] |
-| Claim-support rate (judge) | [PENDING] |
-| Purpose-aware vs generic: wins / ties / losses (position-consistent pairs) | [PENDING] |
-| Judge–human agreement: %, Cohen's κ, n | [PENDING] |
-| Without the critic | [PENDING] |
-| Without lessons (warm) | [PENDING] |
-| Cold → warm: LLM calls, tool calls, tokens, facts reused (median, n pairs) | [PENDING] |
+| Key-fact recall, purpose-aware (median, range, n) | 5% (0–11.1), n = 6 briefs |
+| Key-fact recall, generic (median, range, n) | 5% (0–11.1), n = 6 briefs |
+| Claim support (judge), all 217 claims | 34.1% supported, 48.4% partial, 17.5% unsupported |
+| Claim support, purpose-aware vs generic | 21.4% vs 60.6% supported; 16.7% vs 9.1% unsupported |
+| Purpose-aware vs generic: wins / ties / losses (position-consistent pairs) | 5 / 1 / 0 over 6 pairs (5 position-consistent); 18 comparisons scheduled, 12 available (rep 3 in progress) |
+| Judge–human agreement: %, Cohen's κ, n | 67.5%, κ = 0.46, n = 40 |
+| Without the critic | About half the LLM calls (22–24.5 vs 38.5–45.5 median per task), same recall (5%), similar support (27.1% vs 21.4% supported) |
+| Without lessons (warm) | Recall 11.1% vs 16.6%, supported 28.6% vs 38.5%, unsupported 16.7% vs 21.2%; all inside the ranges |
+| Cold → warm: LLM calls, tool calls, tokens, facts reused (median, n pairs) | −6 (−15 to +9), −4 (−8 to −1), −19.5 (−17,040 to +21,414), +5 (1 to 6); 6 pairs with lessons |
+
+The code checks guarantee that every claim's snippet exists in retrieved text and its numbers appear in it; the judge measures whether the claim reads that snippet faithfully. On the second, the purpose-aware briefs score below the generic ones, even though the pairwise judge prefers them.
 
 Full reports: [`evals/ablation-v1-report.md`](../evals/ablation-v1-report.md) and [`evals/ablation-v1-scores.md`](../evals/ablation-v1-scores.md). The README's [Threats to validity](../README.md#threats-to-validity) section lists the limits of these numbers.
 
