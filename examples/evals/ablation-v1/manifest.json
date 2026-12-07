@@ -1,0 +1,504 @@
+{
+  "suite": "ablation-v1",
+  "spec_hash": "284bdc91ddde83f0",
+  "frozen_cache": true,
+  "spec": {
+    "id": "ablation-v1",
+    "repeats": 3,
+    "generation_models": [
+      "groq/openai/gpt-oss-120b",
+      "groq/openai/gpt-oss-20b",
+      "gemini/gemini-flash-lite-latest",
+      "gemini/gemini-3.8-flash"
+    ],
+    "tasks": [
+      {
+        "id": "sales-zoho",
+        "purpose": "sales_prospect",
+        "goal": "We sell a campus hiring-challenge platform. Research Zoho as a prospect and tell us how to pitch."
+      },
+      {
+        "id": "competitor-unstop",
+        "purpose": "competitor",
+        "goal": "We run a hiring-challenge platform. Analyse Unstop as a competitor, including their pricing."
+      },
+      {
+        "id": "interview-freshworks",
+        "purpose": "interview_prep",
+        "goal": "Prep me for an SDE intern interview at Freshworks."
+      }
+    ],
+    "configs": {
+      "purpose_aware": {
+        "memory": "fresh",
+        "ablations": {},
+        "repeats": null
+      },
+      "warm_purpose_aware": {
+        "memory": {
+          "warm_from": "purpose_aware"
+        },
+        "ablations": {},
+        "repeats": null
+      },
+      "warm_no_lessons": {
+        "memory": {
+          "warm_from": "purpose_aware"
+        },
+        "ablations": {
+          "lessons": "off"
+        },
+        "repeats": null
+      },
+      "generic": {
+        "memory": "fresh",
+        "ablations": {
+          "playbook": "generic"
+        },
+        "repeats": null
+      },
+      "no_critic": {
+        "memory": "fresh",
+        "ablations": {
+          "critic": "off"
+        },
+        "repeats": 2
+      }
+    }
+  },
+  "run_settings": {
+    "llm_temperature": 0.2,
+    "max_planned_steps": 5,
+    "max_total_steps": 8,
+    "max_followups": 1,
+    "max_retries_per_step": 1,
+    "max_retries_per_run": 2,
+    "max_react_iterations": 3,
+    "max_tool_calls": 30,
+    "max_llm_calls": 60,
+    "max_wall_clock_s": 480.0
+  },
+  "runs": {
+    "purpose_aware/sales-zoho/1": {
+      "run_id": "20261129-205457-70cd",
+      "config": "purpose_aware",
+      "task": "sales-zoho",
+      "rep": 1,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 45,
+      "total_tokens": 46658,
+      "git_commit": "900dd1d"
+    },
+    "warm_purpose_aware/sales-zoho/1": {
+      "run_id": "20261129-205750-579f",
+      "config": "warm_purpose_aware",
+      "task": "sales-zoho",
+      "rep": 1,
+      "parent": "purpose_aware/sales-zoho/1",
+      "parent_run_id": "20261129-205457-70cd",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 36,
+      "total_tokens": 43283,
+      "git_commit": "900dd1d"
+    },
+    "warm_no_lessons/sales-zoho/1": {
+      "run_id": "20261129-211302-24fb",
+      "config": "warm_no_lessons",
+      "task": "sales-zoho",
+      "rep": 1,
+      "parent": "purpose_aware/sales-zoho/1",
+      "parent_run_id": "20261129-205457-70cd",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 43,
+      "total_tokens": 48114,
+      "git_commit": "900dd1d"
+    },
+    "purpose_aware/competitor-unstop/1": {
+      "run_id": "20261129-211619-9eb3",
+      "config": "purpose_aware",
+      "task": "competitor-unstop",
+      "rep": 1,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 44,
+      "total_tokens": 44321,
+      "git_commit": "900dd1d"
+    },
+    "warm_purpose_aware/competitor-unstop/1": {
+      "run_id": "20261129-211910-4253",
+      "config": "warm_purpose_aware",
+      "task": "competitor-unstop",
+      "rep": 1,
+      "parent": "purpose_aware/competitor-unstop/1",
+      "parent_run_id": "20261129-211619-9eb3",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 40,
+      "total_tokens": 47657,
+      "git_commit": "900dd1d"
+    },
+    "warm_no_lessons/competitor-unstop/1": {
+      "run_id": "20261129-212257-75ad",
+      "config": "warm_no_lessons",
+      "task": "competitor-unstop",
+      "rep": 1,
+      "parent": "purpose_aware/competitor-unstop/1",
+      "parent_run_id": "20261129-211619-9eb3",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 31,
+      "total_tokens": 34295,
+      "git_commit": "900dd1d"
+    },
+    "purpose_aware/interview-freshworks/1": {
+      "run_id": "20261129-212546-9b64",
+      "config": "purpose_aware",
+      "task": "interview-freshworks",
+      "rep": 1,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 38,
+      "total_tokens": 41421,
+      "git_commit": "900dd1d"
+    },
+    "warm_purpose_aware/interview-freshworks/1": {
+      "run_id": "20261130-091608-db47",
+      "config": "warm_purpose_aware",
+      "task": "interview-freshworks",
+      "rep": 1,
+      "parent": "purpose_aware/interview-freshworks/1",
+      "parent_run_id": "20261129-212546-9b64",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 39,
+      "total_tokens": 49433,
+      "git_commit": "900dd1d"
+    },
+    "warm_no_lessons/interview-freshworks/1": {
+      "run_id": "20261130-091953-2664",
+      "config": "warm_no_lessons",
+      "task": "interview-freshworks",
+      "rep": 1,
+      "parent": "purpose_aware/interview-freshworks/1",
+      "parent_run_id": "20261129-212546-9b64",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 36,
+      "total_tokens": 48173,
+      "git_commit": "900dd1d"
+    },
+    "generic/sales-zoho/1": {
+      "run_id": "20261130-092327-dac3",
+      "config": "generic",
+      "task": "sales-zoho",
+      "rep": 1,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 41,
+      "total_tokens": 41729,
+      "git_commit": "900dd1d"
+    },
+    "generic/competitor-unstop/1": {
+      "run_id": "20261130-092804-7620",
+      "config": "generic",
+      "task": "competitor-unstop",
+      "rep": 1,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 33,
+      "total_tokens": 32710,
+      "git_commit": "900dd1d"
+    },
+    "generic/interview-freshworks/1": {
+      "run_id": "20261130-093102-2720",
+      "config": "generic",
+      "task": "interview-freshworks",
+      "rep": 1,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 28,
+      "total_tokens": 28756,
+      "git_commit": "900dd1d"
+    },
+    "no_critic/sales-zoho/1": {
+      "run_id": "20261130-093313-7dc8",
+      "config": "no_critic",
+      "task": "sales-zoho",
+      "rep": 1,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 23,
+      "total_tokens": 26209,
+      "git_commit": "900dd1d"
+    },
+    "no_critic/competitor-unstop/1": {
+      "run_id": "20261130-093536-51d9",
+      "config": "no_critic",
+      "task": "competitor-unstop",
+      "rep": 1,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 20,
+      "total_tokens": 21826,
+      "git_commit": "900dd1d"
+    },
+    "no_critic/interview-freshworks/1": {
+      "run_id": "20261203-164521-d10e",
+      "config": "no_critic",
+      "task": "interview-freshworks",
+      "rep": 1,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 26,
+      "total_tokens": 28069,
+      "git_commit": "900dd1d"
+    },
+    "purpose_aware/sales-zoho/2": {
+      "run_id": "20261203-164706-9dcb",
+      "config": "purpose_aware",
+      "task": "sales-zoho",
+      "rep": 2,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 46,
+      "total_tokens": 51556,
+      "git_commit": "900dd1d"
+    },
+    "warm_purpose_aware/sales-zoho/2": {
+      "run_id": "20261203-165110-0bfa",
+      "config": "warm_purpose_aware",
+      "task": "sales-zoho",
+      "rep": 2,
+      "parent": "purpose_aware/sales-zoho/2",
+      "parent_run_id": "20261203-164706-9dcb",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 31,
+      "total_tokens": 34516,
+      "git_commit": "900dd1d"
+    },
+    "warm_no_lessons/sales-zoho/2": {
+      "run_id": "20261203-165350-f10d",
+      "config": "warm_no_lessons",
+      "task": "sales-zoho",
+      "rep": 2,
+      "parent": "purpose_aware/sales-zoho/2",
+      "parent_run_id": "20261203-164706-9dcb",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 35,
+      "total_tokens": 38944,
+      "git_commit": "900dd1d"
+    },
+    "purpose_aware/competitor-unstop/2": {
+      "run_id": "20261203-165751-aca0",
+      "config": "purpose_aware",
+      "task": "competitor-unstop",
+      "rep": 2,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 47,
+      "total_tokens": 55331,
+      "git_commit": "900dd1d"
+    },
+    "warm_purpose_aware/competitor-unstop/2": {
+      "run_id": "20261203-170319-b9d5",
+      "config": "warm_purpose_aware",
+      "task": "competitor-unstop",
+      "rep": 2,
+      "parent": "purpose_aware/competitor-unstop/2",
+      "parent_run_id": "20261203-165751-aca0",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 39,
+      "total_tokens": 45654,
+      "git_commit": "900dd1d"
+    },
+    "warm_no_lessons/competitor-unstop/2": {
+      "run_id": "20261203-170807-3f53",
+      "config": "warm_no_lessons",
+      "task": "competitor-unstop",
+      "rep": 2,
+      "parent": "purpose_aware/competitor-unstop/2",
+      "parent_run_id": "20261203-165751-aca0",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 30,
+      "total_tokens": 34286,
+      "git_commit": "900dd1d"
+    },
+    "purpose_aware/interview-freshworks/2": {
+      "run_id": "20261203-171041-8519",
+      "config": "purpose_aware",
+      "task": "interview-freshworks",
+      "rep": 2,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 39,
+      "total_tokens": 39217,
+      "git_commit": "900dd1d"
+    },
+    "warm_purpose_aware/interview-freshworks/2": {
+      "run_id": "20261204-213541-f416",
+      "config": "warm_purpose_aware",
+      "task": "interview-freshworks",
+      "rep": 2,
+      "parent": "purpose_aware/interview-freshworks/2",
+      "parent_run_id": "20261203-171041-8519",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 48,
+      "total_tokens": 60631,
+      "git_commit": "900dd1d"
+    },
+    "warm_no_lessons/interview-freshworks/2": {
+      "run_id": "20261204-214106-4f08",
+      "config": "warm_no_lessons",
+      "task": "interview-freshworks",
+      "rep": 2,
+      "parent": "purpose_aware/interview-freshworks/2",
+      "parent_run_id": "20261203-171041-8519",
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 40,
+      "total_tokens": 38732,
+      "git_commit": "900dd1d"
+    },
+    "generic/sales-zoho/2": {
+      "run_id": "20261204-214612-2f5d",
+      "config": "generic",
+      "task": "sales-zoho",
+      "rep": 2,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 45,
+      "total_tokens": 50701,
+      "git_commit": "900dd1d"
+    },
+    "generic/competitor-unstop/2": {
+      "run_id": "20261204-215152-e9dd",
+      "config": "generic",
+      "task": "competitor-unstop",
+      "rep": 2,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 40,
+      "total_tokens": 43393,
+      "git_commit": "900dd1d"
+    },
+    "generic/interview-freshworks/2": {
+      "run_id": "20261204-215634-2886",
+      "config": "generic",
+      "task": "interview-freshworks",
+      "rep": 2,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 42,
+      "total_tokens": 44805,
+      "git_commit": "900dd1d"
+    },
+    "no_critic/sales-zoho/2": {
+      "run_id": "20261204-220059-f7c5",
+      "config": "no_critic",
+      "task": "sales-zoho",
+      "rep": 2,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 22,
+      "total_tokens": 25371,
+      "git_commit": "900dd1d"
+    },
+    "no_critic/competitor-unstop/2": {
+      "run_id": "20261204-220352-e270",
+      "config": "no_critic",
+      "task": "competitor-unstop",
+      "rep": 2,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 24,
+      "total_tokens": 26361,
+      "git_commit": "900dd1d"
+    },
+    "no_critic/interview-freshworks/2": {
+      "run_id": "20261204-220644-9b6c",
+      "config": "no_critic",
+      "task": "interview-freshworks",
+      "rep": 2,
+      "parent": null,
+      "parent_run_id": null,
+      "status": "ok",
+      "withheld_reason": null,
+      "budget_reason": null,
+      "llm_calls": 23,
+      "total_tokens": 23676,
+      "git_commit": "900dd1d"
+    }
+  },
+  "discarded_for_quota": {}
+}
