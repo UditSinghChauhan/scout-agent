@@ -9,12 +9,89 @@
 #   kind: text   -> match: {all_of: [...], any_of: [...]} (one or both): every all_of keyword
 #                   and, if given, at least one any_of keyword; case and accent insensitive.
 company: Zoho
-checked_on: 2026-11-29
-facts: []
-# Example entry (placeholder values, not a checked fact):
-#   - id: example-headcount
-#     statement: "<what the source says, in one sentence>"
-#     kind: number
-#     match: {value: 0, unit: employees, tolerance_pct: 10}
-#     source_url: https://example.com/source-page
-#     key: true
+checked_on: 2026-12-01
+facts:
+  - id: founded-year
+    statement: Zoho Corporation was founded in 1996 (originally as AdventNet Inc. before renaming to Zoho Corporation Pvt Ltd in 2009).
+    kind: number
+    match: {value: 1996, tolerance_pct: 0}
+    source_url: https://www.zoho.com/aboutus.html
+    key: false
+  - id: headquarters
+    statement: Zoho Corporation is headquartered in Chennai, India.
+    kind: text
+    match: {all_of: [Chennai], any_of: [headquartered, headquarters, HQ]}
+    source_url: https://www.manageengine.com/news/zoho-corporation-marks-30-years-now-supports-over-one-million-organisations.html
+    key: true
+  - id: bootstrapped-private
+    statement: Zoho Corporation is privately held, profitable, and bootstrapped without external venture capital or an IPO.
+    kind: text
+    match: {any_of: [bootstrapped, "privately held", "venture capital"]}
+    source_url: https://www.zoho.com/ourstory.html
+    key: true
+  - id: ceo-transition
+    statement: In 2025, co-founder Sridhar Vembu transitioned to Chief Scientist while co-founder Shailesh Kumar Davey became CEO of Zoho Corporation.
+    kind: text
+    match: {all_of: [Shailesh], any_of: [CEO, "Chief Executive"]}
+    source_url: https://www.zoho.com/aboutus.html
+    key: false
+  - id: employees
+    statement: Zoho Corporation employs approximately 19,000 employees worldwide across 90+ offices in 28 countries.
+    kind: number
+    match: {value: 19000, unit: employees, tolerance_pct: 15}
+    source_url: https://www.manageengine.com/news/zoho-corporation-marks-30-years-now-supports-over-one-million-organisations.html
+    key: true
+  - id: total-users
+    statement: Zoho Corporation serves more than 150 million users globally (up from 100 million announced in 2023).
+    kind: number
+    match: {values: [100000000, 150000000], unit: users, tolerance_pct: 10}
+    source_url: https://www.manageengine.com/news/zoho-corporation-marks-30-years-now-supports-over-one-million-organisations.html
+    key: true
+  - id: paying-customers
+    statement: As of February 2026, Zoho Corporation supports more than 1 million paying customers globally, following 32% year-on-year customer growth in 2025.
+    kind: number
+    match: {value: 1000000, unit: customers, tolerance_pct: 10}
+    source_url: https://www.manageengine.com/news/zoho-corporation-marks-30-years-now-supports-over-one-million-organisations.html
+    key: false
+  - id: revenue-milestone
+    statement: Zoho announced reaching $1 billion in annual revenue in November 2022.
+    kind: number
+    match: {value: 1000000000, unit: usd, tolerance_pct: 5}
+    source_url: https://www.zoho.com/press.html
+    key: true
+  - id: product-suite-size
+    statement: Zoho offers more than 55 different business software applications across sales, marketing, finance, HR, IT, and productivity.
+    kind: text
+    match: {all_of: ["55"], any_of: [app, application, product]}
+    source_url: https://www.zoho.com/all-products.html
+    key: false
+  - id: zoho-recruit-ats
+    statement: Zoho already builds and sells its own applicant tracking system and recruitment CRM, Zoho Recruit, with Forever Free, Standard, and Enterprise editions.
+    kind: text
+    match: {all_of: ["Zoho Recruit"], any_of: [ATS, "applicant tracking", recruitment, hiring]}
+    source_url: https://www.zoho.com/recruit/pricing.html
+    key: true
+  - id: zoho-schools-workforce
+    statement: Alumni of Zoho Schools of Learning comprise 15% of Zoho Corporation's workforce (over 2,000 graduates since 2005).
+    kind: number
+    match: {value: 15, unit: "%", tolerance_pct: 10}
+    source_url: https://www.zohoschools.com/
+    key: true
+  - id: zoho-schools-stipend
+    statement: Zoho Schools of Learning charges no tuition fees and pays trainees a monthly stipend starting at ₹10,000 in the first year.
+    kind: number
+    match: {value: 10000, unit: inr, tolerance_pct: 10}
+    source_url: https://www.zohoschools.com/
+    key: false
+  - id: cliqtrix-contest
+    statement: Zoho runs its own annual student coding contest, Cliqtrix, where engineering and CS/IT undergraduates build Zoho Cliq apps or SalesIQ bots for cash prizes and Zoho internships.
+    kind: text
+    match: {all_of: [Cliqtrix], any_of: [contest, competition, hackathon, internship, coding]}
+    source_url: https://www.cliqtrix.com/
+    key: true
+  - id: rural-hub-offices
+    statement: Zoho operates regional offices and Zoho Schools campuses across smaller Indian towns including Tenkasi, Tharuvai, and Kumbakonam.
+    kind: text
+    match: {any_of: [Tenkasi, Kumbakonam, Tharuvai]}
+    source_url: https://www.zohoschools.com/faqs
+    key: true

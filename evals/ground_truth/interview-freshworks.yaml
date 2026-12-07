@@ -9,12 +9,89 @@
 #   kind: text   -> match: {all_of: [...], any_of: [...]} (one or both): every all_of keyword
 #                   and, if given, at least one any_of keyword; case and accent insensitive.
 company: Freshworks
-checked_on: 2026-11-29
-facts: []
-# Example entry (placeholder values, not a checked fact):
-#   - id: example-revenue
-#     statement: "<what the source says, in one sentence>"
-#     kind: number
-#     match: {value: 0, unit: usd, tolerance_pct: 5}
-#     source_url: https://example.com/source-page
-#     key: false
+checked_on: 2026-12-01
+facts:
+  - id: founded-year
+    statement: Freshworks was founded in 2010 in Chennai, India (originally as Freshdesk).
+    kind: number
+    match: {value: 2010, tolerance_pct: 0}
+    source_url: https://www.freshworks.com/press-releases/freshworks-announces-ceo-transition/
+    key: false
+  - id: nasdaq-ipo
+    statement: Freshworks Class A common stock has traded on the Nasdaq Global Select Market under the ticker FRSH since September 22, 2021.
+    kind: text
+    match: {all_of: [Nasdaq], any_of: [FRSH, "2021"]}
+    source_url: https://www.sec.gov/Archives/edgar/data/1544522/000154452226000036/frsh-20251231.htm
+    key: false
+  - id: headquarters
+    statement: Freshworks is headquartered in San Mateo, California, with 11 additional offices globally.
+    kind: text
+    match: {all_of: ["San Mateo"], any_of: [headquartered, headquarters, HQ]}
+    source_url: https://www.sec.gov/Archives/edgar/data/1544522/000154452226000036/frsh-20251231.htm
+    key: true
+  - id: india-engineering-hub
+    statement: A majority of Freshworks employees are based in India, where its principal engineering facility is in Chennai alongside offices in Bangalore and Hyderabad.
+    kind: text
+    match: {all_of: [Chennai], any_of: [engineering, hub, center, facility, office, India]}
+    source_url: https://www.sec.gov/Archives/edgar/data/1544522/000154452226000036/frsh-20251231.htm
+    key: true
+  - id: ceo-leadership
+    statement: Dennis Woodside serves as CEO and President of Freshworks, having succeeded founder Girish Mathrubootham in May 2024.
+    kind: text
+    match: {all_of: ["Dennis Woodside"], any_of: [CEO, "Chief Executive"]}
+    source_url: https://www.freshworks.com/company/leadership/
+    key: true
+  - id: employees
+    statement: Freshworks had approximately 4,500 full-time employees as of December 31, 2025 (and states 5,000+ employees across 13 locations on its leadership page).
+    kind: number
+    match: {values: [4500, 5000], unit: employees, tolerance_pct: 12}
+    source_url: https://www.sec.gov/Archives/edgar/data/1544522/000154452226000036/frsh-20251231.htm
+    key: true
+  - id: fy2025-revenue
+    statement: Freshworks reported full-year 2025 total revenue of $838.8 million, up 16% year-over-year from $720.4 million in 2024.
+    kind: number
+    match: {value: 838800000, unit: usd, tolerance_pct: 5}
+    source_url: https://www.sec.gov/Archives/edgar/data/1544522/000154452226000036/frsh-20251231.htm
+    key: true
+  - id: q3-2026-and-arr
+    statement: In Q3 2026, Freshworks reported revenue of $245.4 million and crossed $1 billion in annual recurring revenue shortly after the quarter closed.
+    kind: number
+    match: {values: [245400000, 1000000000], unit: usd, tolerance_pct: 5}
+    source_url: https://www.freshworks.com/pressrelease/freshworks-reports-record-third-quarter-2026-results/
+    key: false
+  - id: customers
+    statement: Freshworks serves nearly 75,000 companies globally (74,000+ customers cited on its About page) across approximately 120 to 170 countries.
+    kind: number
+    match: {values: [74000, 75000], unit: customers, tolerance_pct: 10}
+    source_url: https://www.sec.gov/Archives/edgar/data/1544522/000154452226000036/frsh-20251231.htm
+    key: true
+  - id: core-products
+    statement: Freshworks offers Employee Experience products (Freshservice, Device42, FireHydrant) and Customer Experience products (Freshdesk, Freshchat, Freshsales, Freshmarketer), unified by Freddy AI.
+    kind: text
+    match: {all_of: [Freshservice, Freshdesk], any_of: ["Freddy AI", Freshsales, Freshchat]}
+    source_url: https://www.sec.gov/Archives/edgar/data/1544522/000154452226000036/frsh-20251231.htm
+    key: true
+  - id: tech-stack
+    statement: Freshworks' cloud-native SaaS products are built on Ruby on Rails, Java, and MySQL, and run in containerized pods on Kubernetes and AWS.
+    kind: text
+    match: {any_of: ["Ruby on Rails", Kubernetes, MySQL]}
+    source_url: https://www.sec.gov/Archives/edgar/data/1544522/000154452226000036/frsh-20251231.htm
+    key: true
+  - id: company-values
+    statement: Freshworks' five company values are championing customers, being empowered to make an impact, setting high standards, making bold moves, and winning as one team without ego.
+    kind: text
+    match: {any_of: ["without ego", "win as one team", "champion our customers", "bold moves"]}
+    source_url: https://www.freshworks.com/company/careers/
+    key: true
+  - id: fssa-academy
+    statement: Freshworks operates the Freshworks STS Software Academy (FSSA), a zero-fee full-time software training program with a monthly stipend for youth who could not pursue a college degree.
+    kind: text
+    match: {any_of: ["Freshworks STS Software Academy", "Freshworks Software Academy", FSSA]}
+    source_url: https://www.freshworks.com/company/philanthropy/software-academy/
+    key: false
+  - id: firehydrant-acquisition
+    statement: In January 2026, Freshworks acquired incident-management software provider FireHydrant, Inc. for $88.7 million.
+    kind: text
+    match: {all_of: [FireHydrant], any_of: [acquire, acquired, acquisition, incident]}
+    source_url: https://www.sec.gov/Archives/edgar/data/1544522/000154452226000172/frsh-20260930.htm
+    key: false

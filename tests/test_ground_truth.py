@@ -296,11 +296,23 @@ def test_text_match_rejects_blank_keywords() -> None:
         text_fact("ok", " ")
 
 
-def test_shipped_ground_truth_passes_the_check_with_warnings() -> None:
+def test_shipped_ground_truth_passes_the_check() -> None:
     tasks = [t.id for t in load_suite(REPO_ROOT / "evals" / "suite.yaml").tasks]
+    assert tasks == ["sales-zoho", "competitor-unstop", "interview-freshworks"]
+    assert sorted(p.name for p in TRUTH_DIR.glob("*.yaml")) == [
+        "competitor-unstop.yaml",
+        "interview-freshworks.yaml",
+        "sales-zoho.yaml",
+    ]
     errors, warnings = check_truth(TRUTH_DIR, tasks)
     assert errors == []
-    assert len(warnings) == 3 and all("no key facts yet" in w for w in warnings)
+    assert warnings == []
+    truth = load_truth(TRUTH_DIR, tasks)
+    assert {k: (len(v.facts), len(v.key_facts)) for k, v in truth.items()} == {
+        "sales-zoho": (14, 9),
+        "competitor-unstop": (14, 10),
+        "interview-freshworks": (14, 9),
+    }
 
 
 def test_check_reports_missing_invalid_and_stray_files(tmp_path: Path) -> None:
@@ -313,6 +325,13 @@ def test_check_reports_missing_invalid_and_stray_files(tmp_path: Path) -> None:
     assert "c: no c.yaml" in errors and "stray.yaml: not a suite task" in errors
 
 
+def test_check_warns_when_a_file_has_no_key_facts(tmp_path: Path) -> None:
+    _write(tmp_path, "a", {**GOOD, "facts": []})
+    errors, warnings = check_truth(tmp_path, ["a"])
+    assert errors == []
+    assert warnings == ["a: no key facts yet (0 facts)"]
+
+
 def test_eval_truth_check_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from typer.testing import CliRunner
 
@@ -322,7 +341,18 @@ def test_eval_truth_check_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     runner = CliRunner()
     shipped = runner.invoke(app, ["eval", "truth", "--check"])
     assert shipped.exit_code == 0, shipped.output
-    assert "no key facts yet" in shipped.output
+    assert "Ground truth OK for 3 tasks (0 warnings)." in shipped.output
+    assert "no key facts yet" not in shipped.output
+
+    warn_dir = tmp_path / "warn"
+    warn_dir.mkdir()
+    for task_id in ("sales-zoho", "competitor-unstop", "interview-freshworks"):
+        _write(warn_dir, task_id, GOOD if task_id != "sales-zoho" else {**GOOD, "facts": []})
+    warned = runner.invoke(app, ["eval", "truth", "--check", "--dir", str(warn_dir)])
+    assert warned.exit_code == 0, warned.output
+    assert "warning: sales-zoho: no key facts yet (0 facts)" in warned.output
+    assert "Ground truth OK for 3 tasks (1 warnings)." in warned.output
+
     _write(tmp_path, "sales-zoho", GOOD)
     broken = runner.invoke(app, ["eval", "truth", "--check", "--dir", str(tmp_path)])
     assert broken.exit_code == 1 and "competitor-unstop: no competitor-unstop.yaml" in broken.output
