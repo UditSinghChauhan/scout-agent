@@ -2,7 +2,7 @@
 
 All notable changes, newest first, one entry per merged pull request. A release heading covers the pull requests listed below it, down to the previous release.
 
-## v1.0.0 ([PENDING: release date])
+## v1.0.0 (unreleased)
 
 The first tagged release. Release notes: [docs/release-notes-v1.0.0.md](docs/release-notes-v1.0.0.md).
 

@@ -14,9 +14,9 @@ All three come from the ablation suite `ablation-v1`, at 2 repeats per config an
 
 | | Number | Caveat |
 |---|---|---|
-| **Key facts found** | **[PENDING: ground-truth recall, purpose-aware, median (range), n]** | **[PENDING: caveat]** |
-| **Claims supported** | **[PENDING: claim-support rate (judge), with judge–human κ and n]** | **[PENDING: caveat]** |
-| **Learning with use** | **[PENDING: cold → warm change in LLM calls / tool calls / tokens, median, n pairs]** | **[PENDING: caveat; time deltas are affected by the shared cache]** |
+| **Key facts found** | **5% median (0–11.1%) of hand-checked key facts per purpose-aware brief, n = 6** | Low for every config (10% median over all 30 briefs, best single brief 33.3%). Recall uses strict match rules, and ground truth checked on 2026-12-01 against live pages can differ from the pages the runs saw. |
+| **Claims supported** | **34.1% supported, 48.4% partial, 17.5% unsupported (217 claims, judge); judge–human agreement 67.5%, κ = 0.46, n = 40** | Moderate agreement with one annotator. Purpose-aware briefs had the lowest supported share (21.4%) and generic the highest (60.6%). |
+| **Learning with use** | **Cold → warm: −6 LLM calls, −4 tool calls, +5 facts reused (medians, 6 pairs); tokens flat** | Ranges cross zero for LLM calls (−15 to +9) and tokens. Time deltas are affected by the shared cache, so they come second. |
 
 ## How I know it works
 
@@ -35,23 +35,28 @@ python -m scout eval report examples/evals/ablation-v1   # run metrics → evals
 python -m scout eval score examples/evals/ablation-v1    # scores → evals/ablation-v1-scores.md
 ```
 
-**Key-fact recall and claim support, per config** (recall against [hand-checked ground truth](evals/ground_truth/), verified on [PENDING: checked_on]):
+**What is checked vs what is measured.** The code checks guarantee that every kept claim cites a snippet found in text Scout retrieved and that its numbers appear in that snippet; they cannot say whether the claim reads the snippet faithfully. That is what the judge's support verdicts measure, calibrated against hand labels.
 
-| config | runs | key-fact recall, median (range) | claim support (judge) |
-|---|---|---|---|
-| purpose_aware | [PENDING] | [PENDING] | [PENDING] |
-| warm_purpose_aware | [PENDING] | [PENDING] | [PENDING] |
-| warm_no_lessons | [PENDING] | [PENDING] | [PENDING] |
-| generic | [PENDING] | [PENDING] | [PENDING] |
-| no_critic | [PENDING] | [PENDING] | [PENDING] |
+**Key-fact recall and claim support, per config** (recall against [hand-checked ground truth](evals/ground_truth/), verified on 2026-12-01; support from the judge, in all three categories):
 
-**Purpose-aware vs generic** (blind pairwise judge, both position orders): [PENDING: wins / ties / losses out of n pairs, and how many pairs were position-consistent].
+| config | runs | key-fact recall, median (range) | claims judged | supported | partial | unsupported |
+|---|---|---|---|---|---|---|
+| purpose_aware | 6 | 5% (0–11.1) | 42 | 21.4% | 61.9% | 16.7% |
+| warm_purpose_aware | 6 | 16.6% (0–33.3) | 52 | 38.5% | 40.4% | 21.2% |
+| warm_no_lessons | 6 | 11.1% (0–11.1) | 42 | 28.6% | 54.8% | 16.7% |
+| generic | 6 | 5% (0–11.1) | 33 | 60.6% | 30.3% | 9.1% |
+| no_critic | 6 | 5% (0–11.1) | 48 | 27.1% | 52.1% | 20.8% |
+| all | 30 | 10% (0–33.3) | 217 | 34.1% | 48.4% | 17.5% |
 
-**Judge vs human:** [PENDING: agreement %, Cohen's κ, n labelled claims].
+n = 2 runs per config and task, 6 per config. Recall is low everywhere: most hand-checked key facts were not stated in a form the match rules accept. On claim support, the purpose-aware playbook does **not** come out ahead: its briefs had the lowest supported share and generic briefs, which made fewer claims, the highest.
 
-**Ablations:** [PENDING: what removing the critic changed] · [PENDING: what removing lessons changed (warm_no_lessons vs warm_purpose_aware)].
+**Purpose-aware vs generic** (blind pairwise judge, both position orders): 5 wins, 1 tie, 0 losses for purpose-aware over 6 complete pairs. 18 comparisons scheduled, 12 available (rep 3 in progress). 5 of the 6 pairs were position-consistent; in the tie (sales-zoho) the judge picked the same position in both orders.
 
-**Learning with use (cold → warm, paired on the same cold run):** [PENDING: median change in LLM calls, tool calls, tokens and facts reused, n pairs]. Time deltas come second, because warm runs also hit the suite's shared search and fetch cache: [PENDING: active-time change].
+**Judge vs human:** 67.5% agreement, Cohen's κ = 0.46, n = 40 hand-labelled claims (a blind sample stratified over the five configs, 8 each, none skipped). Per config agreement ranges from 50% (purpose_aware) to 75%; κ is given overall only.
+
+**Ablations:** Removing the critic roughly halved the cost (median 22–24.5 vs 38.5–45.5 LLM calls per task, 24k–26k vs 40k–50k median tokens) with the same recall (5% median) and a similar support split (27.1% supported and 20.8% unsupported vs 21.4% and 16.7%), so at n = 2 the critic shows no measured quality gain for its calls · Without lessons, warm runs had lower recall (11.1% vs 16.6% median) and fewer supported claims (28.6% vs 38.5%), but also fewer unsupported ones (16.7% vs 21.2%) and about the same cost; every difference is inside the ranges.
+
+**Learning with use (cold → warm, paired on the same cold run):** with lessons (`warm_purpose_aware`, 6 pairs): −6 LLM calls (−15 to +9), −4 tool calls (−8 to −1), tokens −19.5 (−17,040 to +21,414), +5 facts reused (1 to 6). Without lessons (`warm_no_lessons`, 6 pairs): −6.5 LLM calls (−17 to +1), −4.5 tool calls (−10 to −2), −5,255.5 tokens (−21,045 to +6,752), +5 facts reused (1 to 6). Tool calls fall in every pair; LLM calls and tokens do not. Time deltas come second, because warm runs also hit the suite's shared search and fetch cache: active time −10.2 s (−34.9 to +34.4) with lessons and −5.4 s (−39.7 to +5.7) without. Full tables: [`evals/ablation-v1-report.md`](evals/ablation-v1-report.md) and [`evals/ablation-v1-scores.md`](evals/ablation-v1-scores.md).
 
 **Development runs (before the suite).** `python -m scout eval --from-runs` regenerates these from the 12 committed development runs ([`evals/results.md`](evals/results.md), checked byte for byte in CI):
 - 96.7% of synthesized claims cited collected evidence before the verifier ran (146 of 151; the lowest single run was 78.9%).
@@ -61,12 +66,12 @@ python -m scout eval score examples/evals/ablation-v1    # scores → evals/abla
 ### Threats to validity
 
 - **Small n.** Two repeats per config and task (n = 2 per cell, 6 runs per config). Ranges are reported instead of significance tests. Rep 3 will add one more repeat in v1.0.1.
-- **Judge bias.** One LLM judge (Qwen 3.8 27B), from a model family the suite never generates with. It is calibrated against hand labels from a single annotator, the author: [PENDING: n labels].
-- **Fact drift.** The ground truth was checked on [PENDING: checked_on] against live pages. The suite's frozen cache holds the pages the runs saw, which may differ from those pages.
+- **Judge bias.** One LLM judge (Qwen 3.8 27B), from a model family the suite never generates with. It is calibrated against hand labels from a single annotator, the author: 40 labels, 67.5% agreement, κ = 0.46. Length and formatting bias are not controlled; generic briefs were shorter and scored the highest supported share.
+- **Fact drift.** The ground truth was checked on 2026-12-01 against live pages. The suite's frozen cache holds the pages the runs saw, which may differ from those pages.
 - **One suite, three tasks.** One suite id, three Indian tech companies and one task per purpose. The results say nothing yet about other companies, sectors or languages.
 - **Free-tier model variance.** The router fails over between gpt-oss-120b, gpt-oss-20b and two Gemini models as daily quotas run out, so runs in the same cell may be served by different models. Each run's metrics record tokens per model. Within each repeat, the generic and no-critic runs come last in the quota day, so they are more likely to be served by fallback models.
-- **Runs spread over several days.** Runs were recorded between 2026-11-29 and [PENDING: last run date]. Providers can change models behind the same name.
-- **Environment rebuild mid-suite.** The suite checkout's virtualenv was deleted after the first 7 runs, all recorded on 2026-11-29. Its package set was not recorded. Every later run used a virtualenv rebuilt from the same commit's `requirements.txt` (`900dd1d`), which pins only the 13 top-level packages. Transitive versions may therefore differ. The agent code is identical: each manifest entry records commit `900dd1d`. The rebuilt environment is listed in [`evals/ablation-v1-environment.txt`](evals/ablation-v1-environment.txt).
+- **Runs spread over several days.** Runs were recorded between 2026-11-29 and 2026-12-04 (run-id dates of the 30 published runs). Providers can change models behind the same name.
+- **Environment rebuild mid-suite.** The suite checkout's virtualenv was deleted after the first 7 runs, all recorded on 2026-11-29. Its package set was not recorded. Every later run used an out-of-tree virtualenv (outside the suite checkout, which was kept free of edits until the suite finished), rebuilt with Python 3.12 from the same commit's `requirements.txt` (`900dd1d`), which pins only the 13 top-level packages. Transitive versions may therefore differ. The agent code is identical: each manifest entry records commit `900dd1d`. The rebuilt environment is listed in [`evals/ablation-v1-environment.txt`](evals/ablation-v1-environment.txt).
 
 ## Quickstart
 
