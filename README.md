@@ -8,13 +8,14 @@
 
 ![Scout replaying a recorded run: plan, critic retries, verdict and trust panel](docs/img/demo.gif)
 
-## Three numbers
+## Four numbers
 
-All three come from the ablation suite `ablation-v1`, at 2 repeats per config and task (n = 2 per cell, 6 runs per config). They are regenerated from the committed runs by the commands in [Results](#results). Rep 3 is in progress and will be published as a v1.0.1 eval update.
+All four come from the ablation suite `ablation-v1`, at 2 repeats per config and task (n = 2 per cell, 6 runs per config). They are regenerated from the committed runs by the commands in [Results](#results). Rep 3 is in progress and will be published as a v1.0.1 eval update.
 
 | | Number | Caveat |
 |---|---|---|
-| **Key facts found** | **5% median (0–11.1%) of hand-checked key facts per purpose-aware brief, n = 6** | Low for every config (10% median over all 30 briefs, best single brief 33.3%). Recall uses strict match rules, and ground truth checked on 2026-12-01 against live pages can differ from the pages the runs saw. |
+| **Purpose-aware vs generic** | **5 wins, 1 tie, 0 losses (blind pairwise judge, both position orders, 6 pairs; rep 3 in progress)** | A win counts only when both orders agree. One LLM judge; length bias is not controlled. 18 comparisons scheduled, 12 available. |
+| **Key facts found** | **5% median (0–11.1%) of hand-checked key facts per purpose-aware brief, n = 6** | Low for every config (10% median over all 30 briefs, best single brief 33.3%). How much comes from briefs not covering these facts and how much from strict match rules has not been separated yet. Ground truth checked on 2026-12-01 against live pages can differ from the pages the runs saw. |
 | **Claims supported** | **34.1% supported, 48.4% partial, 17.5% unsupported (217 claims, judge); judge–human agreement 67.5%, κ = 0.46, n = 40** | Moderate agreement with one annotator. Purpose-aware briefs had the lowest supported share (21.4%) and generic the highest (60.6%). |
 | **Learning with use** | **Cold → warm: −6 LLM calls, −4 tool calls, +5 facts reused (medians, 6 pairs); tokens flat** | Ranges cross zero for LLM calls (−15 to +9) and tokens. Time deltas are affected by the shared cache, so they come second. |
 
@@ -48,7 +49,9 @@ python -m scout eval score examples/evals/ablation-v1    # scores → evals/abla
 | no_critic | 6 | 5% (0–11.1) | 48 | 27.1% | 52.1% | 20.8% |
 | all | 30 | 10% (0–33.3) | 217 | 34.1% | 48.4% | 17.5% |
 
-n = 2 runs per config and task, 6 per config. Recall is low everywhere: most hand-checked key facts were not stated in a form the match rules accept. On claim support, the purpose-aware playbook does **not** come out ahead: its briefs had the lowest supported share and generic briefs, which made fewer claims, the highest.
+n = 2 runs per config and task, 6 per config. Recall is low for every config; how much of that is briefs not covering these facts and how much is strict match rules has not been separated yet (follow-up). On claim support, the purpose-aware playbook does **not** come out ahead: its briefs had the lowest supported share and generic briefs, which made fewer claims, the highest.
+
+**Likely explanation (hypothesis):** purpose-aware briefs make more interpretive claims (fit, risks, pitch angles) that go beyond a single snippet, so the judge rates them partial more often, while generic briefs mostly restate facts; the pairwise judge still preferred purpose-aware briefs 5–0–1 (wins–losses–ties). Follow-ups: separate the recall misses into coverage gaps and match-rule misses, and label inference claims separately and require them to cite all the evidence they combine.
 
 **Purpose-aware vs generic** (blind pairwise judge, both position orders): 5 wins, 1 tie, 0 losses for purpose-aware over 6 complete pairs. 18 comparisons scheduled, 12 available (rep 3 in progress). 5 of the 6 pairs were position-consistent; in the tie (sales-zoho) the judge picked the same position in both orders.
 
