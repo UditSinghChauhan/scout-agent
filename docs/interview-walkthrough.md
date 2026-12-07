@@ -113,23 +113,26 @@ The suite asks three questions; at 2 repeats per cell the answers are:
 
 Where an arm didn't help, the README says so.
 
-**7. Why is the judge a different model family?**
+**7. Why do purpose-aware briefs have fewer supported claims?**
+I don't know yet; I have a hypothesis. Purpose-aware briefs make more interpretive claims (fit, risks, pitch angles) that combine or go beyond a single snippet, so the judge rates them partial more often (61.9% partial vs 30.3% for generic), while generic briefs mostly restate facts (60.6% supported vs 21.4%). The pairwise judge still preferred the purpose-aware brief in 5 of 6 pairs, with 1 tie and no losses, so the two measures disagree about what "better" means. The next step is to label inference claims separately and require them to cite all the evidence they combine, so a fair judgement of "partial" can be told apart from an unsupported leap.
+
+**8. Why is the judge a different model family?**
 Models tend to prefer text that looks like their own output. In normal runs Qwen is one of the router's candidates, but the suite restricts generation to gpt-oss and Gemini (`generation_models` in `evals/suite.yaml`) precisely so that Qwen can judge briefs it didn't write. The judge is also blind to configs and switches, runs at temperature 0, and is calibrated against my hand labels with Cohen's κ rather than trusted on its own.
 
-**8. Security: SSRF, prompt injection, personal data, secrets?**
+**9. Security: SSRF, prompt injection, personal data, secrets?**
 - **SSRF:** http and https only; every resolved address must be globally routable (this blocks cloud metadata and private ranges); every redirect hop is re-checked; size and time are capped.
 - **Prompt injection:** web text is wrapped as untrusted data, and the model's only tools are search, fetch and memory, so it can't execute, write or send anything. Claims still have to quote retrieved text.
 - **Personal data:** Scout researches roles, not people. Profile URLs are never fetched or cited, emails and phone numbers are scrubbed, and the suite has a privacy gate.
 - **Secrets:** keys live only in `.env`, never appear in the settings repr or the logs, a pre-commit hook blocks key prefixes, and CI never calls a live API. Details: [SECURITY.md](../SECURITY.md).
 
-**9. What breaks first at scale, and what would you change with a budget?**
+**10. What breaks first at scale, and what would you change with a budget?**
 Free-tier throughput breaks first: a run makes 16–50 LLM calls, so a few runs a day exhaust a model. SQLite memory is single-user next. With a budget, I would:
 - use one paid model with real rate limits and run independent steps in parallel;
 - move memory to Postgres with vector recall for fuzzy facts;
 - put runs on a job queue with tracing;
 - grow the eval set well beyond three tasks.
 
-**10. How do you test an LLM agent deterministically?**
+**11. How do you test an LLM agent deterministically?**
 At three levels:
 - unit and stage tests use `FakeLLM` and `FakeSearch` with network access blocked, including Streamlit AppTests of the UI;
 - cassettes replay a real recorded run offline and compare the report byte for byte;
@@ -137,26 +140,26 @@ At three levels:
 
 CI runs all of it on Python 3.11–3.13 with a 90% coverage floor.
 
-**11. What's the biggest trade-off you made?**
+**12. What's the biggest trade-off you made?**
 Free-tier only. It kept the project honest and cheap, and it forced the router, the ledger and the cassettes. The price is speed (rate-limit waits were 29–58% of wall-clock time), model variance between runs, and sequential steps. I'd make the same call for a portfolio project; for a product, I'd pay for one reliable model.
 
-**12. What would you do next?**
+**13. What would you do next?**
 Finish and publish the ablation results, including the ones that don't flatter Scout. Then:
 - grow the task set;
 - add scheduled re-runs for competitor tracking;
 - add vector recall for facts;
 - expose Scout as an MCP server so other agents can call it.
 
-**13. How did you use AI coding tools on this project?**
+**14. How did you use AI coding tools on this project?**
 Heavily, as an implementation assistant. I owned the design decisions (the ADRs record them), reviewed every PR, and merged all of them myself. The commit history and PR descriptions show the process: one PR per change, with before → after test and coverage numbers. The README says so too.
 
-**14. Why should anyone trust a free-tier eval with n = 2 per cell?**
+**15. Why should anyone trust a free-tier eval with n = 2 per cell?**
 They shouldn't over-trust it, and the report won't ask them to. Every number comes with n and a range, wins only count when both position orders agree, the judge is calibrated against human labels, and a "Threats to validity" section lists the limits: small n, judge bias, facts drifting over time, one suite and free-tier model variance.
 
-**15. What happens when sources disagree or go stale?**
+**16. What happens when sources disagree or go stale?**
 Facts carry a timestamp and a volatility tag: stable facts are fresh for 7 days, news for 2. The synthesizer is told to state the most recent dated figure and note the conflict. Search and page caches can be up to 24 hours old, which is a listed limitation.
 
-**16. How is this deployed?**
+**17. How is this deployed?**
 Streamlit Cloud runs the pinned `requirements.txt` set, which CI tests exactly. The Docker image runs as a non-root user in replay mode, and keys reach it only through `--env-file` or `-e`. Both serve recorded runs by default, so the public demo costs nothing to run.
 
 ## Numbers to quote
@@ -172,8 +175,11 @@ Streamlit Cloud runs the pinned `requirements.txt` set, which CI tests exactly. 
 | 16–50 / 19k–58k | LLM calls / tokens per run across the 12 runs | same command |
 | 42 | Runs in the ablation suite design | `evals/suite.yaml` |
 | ≥ 90% | Coverage floor enforced in CI | `pytest -q --cov=scout --cov-fail-under=90` |
-| 5% (0–11.1) / 5% (0–11.1) | Ground-truth recall, purpose-aware / generic (median, range; n = 6 briefs each) | `python -m scout eval score examples/evals/ablation-v1` |
+| 5 / 1 / 0 | Purpose-aware vs generic: wins / ties / losses (blind pairwise judge, both position orders, 6 pairs; rep 3 in progress, 12 of 18 comparisons) | `python -m scout eval score examples/evals/ablation-v1` |
+| 5% (0–11.1) / 5% (0–11.1) | Ground-truth recall, purpose-aware / generic (median, range; n = 6 briefs each). Low for every config; coverage gaps vs strict match rules not yet separated (follow-up) | same command |
 | 34.1 / 48.4 / 17.5% | Claims supported / partial / unsupported (judge, 217 claims) | same command |
-| 5 / 1 / 0 | Purpose-aware vs generic: wins / ties / losses (6 pairs; 12 of 18 comparisons, rep 3 in progress) | same command |
+| 21.4% vs 60.6% | Supported share, purpose-aware vs generic (see the hypothesis below) | same command |
 | 67.5%, κ = 0.46 | Judge–human agreement, n = 40 | same command |
 | −6 / −4 / flat / +5 | Cold → warm medians: LLM calls / tool calls / tokens / facts reused (6 pairs, with lessons) | `python -m scout eval report examples/evals/ablation-v1` |
+
+**Likely explanation (hypothesis)** for the support gap: purpose-aware briefs make more interpretive claims (fit, risks, pitch angles) that go beyond a single snippet, so they are judged partial more often, while generic briefs mostly restate facts; the pairwise judge still preferred purpose-aware briefs 5–0–1 (wins–losses–ties). Follow-up: label inference claims separately and require them to cite all the evidence they combine.
