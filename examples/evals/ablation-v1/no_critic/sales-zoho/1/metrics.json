@@ -1,0 +1,46 @@
+{
+  "run_id": "20261130-093313-7dc8",
+  "tool_calls": 11,
+  "llm_calls": 23,
+  "prompt_tokens": 21856,
+  "completion_tokens": 4353,
+  "latency_s": 144.1,
+  "citation_coverage": 100.0,
+  "unsupported_claims": 1,
+  "flagged_numeric_claims": 1,
+  "snippets_rejected": 0,
+  "revised_claims": 0,
+  "facts_reused": 0,
+  "memory_steps": 0,
+  "cache_hits": 1,
+  "lessons_injected": 0,
+  "budget_exhausted": false,
+  "provider_switches": 3,
+  "tokens_by_model": {
+    "groq/openai/gpt-oss-20b": 15694,
+    "gemini/gemini-flash-lite-latest": 10515
+  },
+  "calls_by_model": {
+    "groq/openai/gpt-oss-20b": 13,
+    "gemini/gemini-flash-lite-latest": 10
+  },
+  "critique_verdicts": {},
+  "retries": 0,
+  "replans": 0,
+  "coverage_pre_verify": 100.0,
+  "claims_flagged": 1,
+  "wait_s": 104.0,
+  "active_s": 40.1,
+  "total_tokens": 26209,
+  "claims": 6,
+  "cited_claims": 6,
+  "evidence_items": 7,
+  "budget_reason": null,
+  "injected_lessons": [],
+  "ablations": {
+    "playbook": "purpose",
+    "critic": "off",
+    "lessons": "on"
+  },
+  "git_commit": "900dd1d"
+}

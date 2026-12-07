@@ -1,0 +1,51 @@
+{
+  "run_id": "20261130-091608-db47",
+  "tool_calls": 11,
+  "llm_calls": 39,
+  "prompt_tokens": 41515,
+  "completion_tokens": 7918,
+  "latency_s": 225.2,
+  "citation_coverage": 100.0,
+  "unsupported_claims": 0,
+  "flagged_numeric_claims": 0,
+  "snippets_rejected": 6,
+  "revised_claims": 0,
+  "facts_reused": 5,
+  "memory_steps": 1,
+  "cache_hits": 0,
+  "lessons_injected": 2,
+  "budget_exhausted": false,
+  "provider_switches": 5,
+  "tokens_by_model": {
+    "groq/openai/gpt-oss-120b": 28213,
+    "groq/openai/gpt-oss-20b": 21220
+  },
+  "calls_by_model": {
+    "groq/openai/gpt-oss-120b": 23,
+    "groq/openai/gpt-oss-20b": 16
+  },
+  "critique_verdicts": {
+    "retry": 6
+  },
+  "retries": 2,
+  "replans": 0,
+  "coverage_pre_verify": 100.0,
+  "claims_flagged": 0,
+  "wait_s": 165.0,
+  "active_s": 60.2,
+  "total_tokens": 49433,
+  "claims": 6,
+  "cited_claims": 6,
+  "evidence_items": 6,
+  "budget_reason": null,
+  "injected_lessons": [
+    2,
+    1
+  ],
+  "ablations": {
+    "playbook": "purpose",
+    "critic": "on",
+    "lessons": "on"
+  },
+  "git_commit": "900dd1d"
+}

@@ -1,0 +1,52 @@
+{
+  "run_id": "20261203-170807-3f53",
+  "tool_calls": 14,
+  "llm_calls": 30,
+  "prompt_tokens": 30377,
+  "completion_tokens": 3909,
+  "latency_s": 154.6,
+  "citation_coverage": 100.0,
+  "unsupported_claims": 0,
+  "flagged_numeric_claims": 0,
+  "snippets_rejected": 0,
+  "revised_claims": 0,
+  "facts_reused": 6,
+  "memory_steps": 1,
+  "cache_hits": 1,
+  "lessons_injected": 0,
+  "budget_exhausted": false,
+  "provider_switches": 8,
+  "tokens_by_model": {
+    "groq/openai/gpt-oss-120b": 598,
+    "groq/openai/gpt-oss-20b": 19554,
+    "gemini/gemini-flash-lite-latest": 14134
+  },
+  "calls_by_model": {
+    "groq/openai/gpt-oss-120b": 1,
+    "groq/openai/gpt-oss-20b": 18,
+    "gemini/gemini-flash-lite-latest": 11
+  },
+  "critique_verdicts": {
+    "retry": 2,
+    "complete": 2,
+    "unknown": 2
+  },
+  "retries": 2,
+  "replans": 0,
+  "coverage_pre_verify": 100.0,
+  "claims_flagged": 0,
+  "wait_s": 59.0,
+  "active_s": 95.6,
+  "total_tokens": 34286,
+  "claims": 8,
+  "cited_claims": 8,
+  "evidence_items": 11,
+  "budget_reason": null,
+  "injected_lessons": [],
+  "ablations": {
+    "playbook": "purpose",
+    "critic": "on",
+    "lessons": "off"
+  },
+  "git_commit": "900dd1d"
+}
