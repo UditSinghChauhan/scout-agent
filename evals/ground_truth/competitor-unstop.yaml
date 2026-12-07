@@ -9,12 +9,89 @@
 #   kind: text   -> match: {all_of: [...], any_of: [...]} (one or both): every all_of keyword
 #                   and, if given, at least one any_of keyword; case and accent insensitive.
 company: Unstop
-checked_on: 2026-11-29
-facts: []
-# Example entry (placeholder values, not a checked fact):
-#   - id: example-pricing-model
-#     statement: "<what the source says, in one sentence>"
-#     kind: text
-#     match: {all_of: ["<keyword>", "<another phrase>"]}
-#     source_url: https://example.com/source-page
-#     key: true
+checked_on: 2026-12-01
+facts:
+  - id: legal-entity
+    statement: Unstop is operated by FLIVE Consulting Private Limited.
+    kind: text
+    match: {any_of: ["FLIVE Consulting"]}
+    source_url: https://www.mynavi.jp/eng/news/2023/08/post_39851.html
+    key: false
+  - id: headquarters
+    statement: Unstop (FLIVE Consulting Private Limited) is headquartered in New Delhi, India.
+    kind: text
+    match: {all_of: [Delhi], any_of: [headquartered, headquarters, based, office]}
+    source_url: https://www.mynavi.jp/eng/news/2023/08/post_39851.html
+    key: false
+  - id: founder
+    statement: Unstop was founded by Ankit Aggarwal, who began transforming Dare2Compete into a full-fledged company in 2016.
+    kind: text
+    match: {all_of: ["Ankit Aggarwal"], any_of: [founder, founded, CEO]}
+    source_url: https://unstop.com/blog/dare2compete-is-now-unstop
+    key: true
+  - id: dare2compete-rebrand
+    statement: Unstop was formerly known as Dare2Compete before rebranding to Unstop.
+    kind: text
+    match: {all_of: [Dare2Compete], any_of: [rebrand, rebranded, formerly, previously, Unstop]}
+    source_url: https://unstop.com/blog/dare2compete-is-now-unstop
+    key: true
+  - id: user-community
+    statement: Unstop reports a community of more than 32 million user profiles across 78+ countries.
+    kind: number
+    match: {values: [20000000, 32000000], tolerance_pct: 15}
+    source_url: https://unstop.com/employers/clients
+    key: true
+  - id: campuses-and-colleges
+    statement: Unstop reaches students across 20,000+ campuses and partners with over 42,000 colleges and companies.
+    kind: number
+    match: {values: [20000, 42000], tolerance_pct: 10}
+    source_url: https://unstop.com/employers/clients
+    key: true
+  - id: verified-recruiters
+    statement: More than 50,000 verified recruiters use Unstop's AI-powered hiring and recruitment platform.
+    kind: number
+    match: {value: 50000, unit: recruiters, tolerance_pct: 10}
+    source_url: https://unstop.com/employers
+    key: true
+  - id: opportunities-hosted
+    statement: Unstop has hosted over 130,000 opportunities and conducted more than 22.3 million assessments on its platform.
+    kind: number
+    match: {value: 130000, unit: opportunities, tolerance_pct: 10}
+    source_url: https://unstop.com/employers/clients
+    key: false
+  - id: free-job-posting
+    statement: Unstop lets employers post jobs and internships for free, bundled with a no-code microsite, AI screening, and a built-in applicant tracking system (ATS).
+    kind: text
+    match: {all_of: [free], any_of: ["job posting", "post jobs", "post a job", internship]}
+    source_url: https://unstop.com/employers/ai-sourcing-agent/jobs-internships-listings-jobboard
+    key: true
+  - id: b2b-demo-pricing
+    statement: Unstop does not publish flat public pricing for corporate hackathon hosting and enterprise recruitment suites, relying on demo-led custom quotes instead.
+    kind: text
+    match: {any_of: ["custom pricing", "custom quote", "quote-based", "request a demo", "book a free demo", "contact sales"]}
+    source_url: https://unstop.com/employers/employer-branding/hackathons
+    key: true
+  - id: unstop-pro-pricing
+    statement: For candidates, Unstop offers the Unstop Pro annual career subscription listed at ₹10,999 per year on its official blog announcement.
+    kind: number
+    match: {value: 10999, unit: inr, tolerance_pct: 5}
+    source_url: https://unstop.com/blog/upgrade-your-career-with-unstop-pro
+    key: true
+  - id: ai-proctoring-hackathons
+    statement: Unstop's corporate hackathon platform provides custom branded microsites, AI sourcing/screening/interview agents, and 360-degree AI proctoring with Aadhaar and facial verification.
+    kind: text
+    match: {all_of: [proctoring], any_of: [hackathon, microsite, "AI screening", Aadhaar, "360"]}
+    source_url: https://unstop.com/employers
+    key: true
+  - id: mynavi-coursera-funding
+    statement: In August 2023, Unstop raised $5 million in funding led by Japanese HR firm Mynavi Corporation, with participation from Coursera, Venture Catalysts, and 9Unicorns.
+    kind: number
+    match: {value: 5000000, unit: usd, tolerance_pct: 5}
+    source_url: https://economictimes.indiatimes.com/tech/funding/community-engagement-platform-unstop-raises-5-million-in-funding-from-mynavi-others/articleshow/102328480.cms?from=mdr
+    key: true
+  - id: enterprise-clients
+    statement: Unstop serves over 800 brands, including Walmart Global Tech (whose CodeHers hackathon drew 113,186 registrations), Amazon, Flipkart, Reliance, Tata, and Asian Paints.
+    kind: text
+    match: {any_of: [Walmart, CodeHers, Flipkart, "Asian Paints"]}
+    source_url: https://unstop.com/employers/clients
+    key: false
