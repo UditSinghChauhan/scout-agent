@@ -2,6 +2,11 @@
 
 All notable changes, newest first, one entry per merged pull request. A release heading covers the pull requests listed below it, down to the previous release.
 
+## Unreleased
+
+- **Dependencies:** the python-deps group update (#16), 24 packages. `requirements.txt` is recompiled with uv 0.13.0 so it matches `pyproject.toml`.
+- **Extraction:** trafilatura 2.4 no longer uses `justext` (and `lxml-html-clean` goes with it), which can change how pages are extracted in live runs.
+
 ## v1.0.0 (2026-12-07)
 
 The first tagged release. Release notes: [docs/release-notes-v1.0.0.md](docs/release-notes-v1.0.0.md).
