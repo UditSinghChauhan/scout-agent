@@ -67,7 +67,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"  # Streamlit Cloud's Python; requirements.txt targets it
-      - uses: astral-sh/setup-uv@v10.4.0  # setup-uv publishes no moving major tag
+      - uses: astral-sh/setup-uv@v10.4.2  # setup-uv publishes no moving major tag
         with:
           version: ${{ env.UV_VERSION }}
       - name: requirements.txt matches pyproject.toml
