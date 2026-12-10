@@ -171,9 +171,13 @@ def set_replay_speed(page: Page, steps: int) -> None:
 
 
 def record_replay(
-    browser_type: object, url: str, tmp: Path, speed_steps: int
+    browser_type: object, url: str, tmp: Path, speed_steps: int | None
 ) -> tuple[Path, float]:
-    """Record the animated hero replay to webm; returns the file and when the animation began."""
+    """Record the animated hero replay to webm; returns the file and when the animation began.
+
+    The first load autoplays at the UI's default speed, which is what a visitor sees. With
+    ``speed_steps`` the slider is moved first and "Replay this run" restarts the animation.
+    """
     browser = browser_type.launch()  # type: ignore[attr-defined]
     size = {"width": 1280, "height": 800}
     ctx = browser.new_context(
@@ -181,14 +185,24 @@ def record_replay(
     )
     page = ctx.new_page()
     started = time.monotonic()
-    open_app(page, url)
+    page.goto(url)
+    page.locator(".scout-stepper").first.wait_for(timeout=90_000)  # the animation has begun
     begin = time.monotonic() - started
-    set_replay_speed(page, speed_steps)
-    # the animation is one long rerun; Streamlit marks the previous run's elements stale until
-    # it ends
-    stale = '[data-stale="true"]'
-    page.wait_for_selector(stale, timeout=20_000)
-    page.wait_for_function(f"() => !document.querySelector('{stale}')", timeout=180_000)
+    if speed_steps is not None:
+        settle(page)
+        set_replay_speed(page, speed_steps)
+        page.wait_for_timeout(1000)  # let the slider's rerun finish before restarting
+        page.get_by_role("button", name="↻ Replay this run").click()
+        # settle() cannot tell a rerun of a loaded page apart from a finished one: follow the
+        # stepper instead, from its first unfinished stage until every stage is done
+        stages = "[...document.querySelectorAll('.scout-stepper__status')]"
+        restarted = f"() => {stages}.some(s => s.textContent !== 'done')"
+        page.wait_for_function(restarted, timeout=20_000)
+        begin = time.monotonic() - started
+        page.wait_for_function(
+            f"() => {stages}.length > 0 && {stages}.every(s => s.textContent === 'done')",
+            timeout=180_000,
+        )
     settle(page)
     page.wait_for_timeout(800)
     heading = page.get_by_text(SETTLED).first
@@ -231,7 +245,12 @@ def main() -> int:
     parser.add_argument("--url", help="use an already running Scout UI instead of starting one")
     parser.add_argument("--no-gif", action="store_true")
     parser.add_argument("--no-shots", action="store_true")
-    parser.add_argument("--speed-steps", type=int, default=2, help="replay speed, 0.05 s each")
+    parser.add_argument(
+        "--speed-steps",
+        type=int,
+        default=None,
+        help="replay speed for the GIF, 0.05 s each (default: the UI's autoplay speed)",
+    )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     with contextlib.ExitStack() as stack:
