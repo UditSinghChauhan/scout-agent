@@ -1,6 +1,6 @@
 # Scout v1.0.0
 
-Unreleased: the date is set when v1.0.0 is tagged. The first tagged release of Scout, an agent that researches a company for a stated purpose (sales prospecting, competitor analysis or interview prep), cites every claim to text it actually retrieved, checks its own work and learns with use.
+Released 2026-12-07. The first tagged release of Scout, an agent that researches a company for a stated purpose (sales prospecting, competitor analysis or interview prep), cites every claim to text it actually retrieved, checks its own work and learns with use.
 
 ## Highlights
 
