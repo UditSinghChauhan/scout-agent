@@ -170,7 +170,7 @@ def test_live_mode_hidden_without_keys(tmp_path: Path, monkeypatch: pytest.Monke
     at.run()
     assert not at.exception
     assert list(at.sidebar.radio(key="mode").options) == ["Replay saved run"]
-    assert any("Live mode needs API keys" in i.value for i in at.sidebar.info)
+    assert any("Live research needs free Groq/Gemini API keys" in i.value for i in at.sidebar.info)
     assert any(i.value.startswith(f"Replay of recorded run {DEMO_ID}") for i in at.info)
 
 

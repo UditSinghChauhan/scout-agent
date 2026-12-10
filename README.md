@@ -6,6 +6,8 @@
 
 **▶️ [Live demo](https://scout-agent-bcqfwi4o8mgdxqc3ydjrex.streamlit.app/)** (replays recorded runs, no sign-in, no key) · [Architecture](docs/architecture.md) · [Decisions](docs/adr/README.md) · [Evals](docs/evals.md) · [Real runs](examples/)
 
+The demo replays a real recorded run step by step (no API key needed); live research runs locally with free keys.
+
 ![Scout replaying a recorded run: plan, critic retries, verdict and trust panel](docs/img/demo.gif)
 
 ## Four numbers

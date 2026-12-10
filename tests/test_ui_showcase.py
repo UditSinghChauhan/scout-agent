@@ -76,6 +76,7 @@ def test_palette_css_defaults_light_and_pins_a_chosen_scheme() -> None:
 def test_stylesheet_ships_with_the_package_and_is_scoped() -> None:
     css = stylesheet()
     assert ".scout-chip--success" in css and "tabular-nums" in css
+    assert "<" not in css  # st.html's sanitizer drops a style element whose text looks like markup
     selectors = re.findall(r"^([^\s@/*}][^{]*)\{", css.split("\n", 1)[1], re.M)
     for selector in selectors:
         for part in selector.split(","):
@@ -297,7 +298,9 @@ def test_app_title_shown_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert sum("🔭 Scout" in t for t in titles) == 1
 
 
-def test_replay_speed_zero_reads_instant(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_replay_autoplays_at_the_default_speed_with_a_guide(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replay_sleeps: list[float]
+) -> None:
     from scout.ui import streamlit_app as app
 
     assert app.speed_label(0.0) == "Instant" and app.speed_label(0.1) == "0.10 s"
@@ -306,7 +309,42 @@ def test_replay_speed_zero_reads_instant(tmp_path: Path, monkeypatch: pytest.Mon
     at.run()
     assert not at.exception
     speed = at.sidebar.select_slider(key="delay")
-    assert speed.value == 0.0 and speed.format_func(speed.value) == "Instant"
+    assert speed.value == 0.15 and speed.format_func(speed.value) == "0.15 s"
+    assert "Instant" in speed.options
+    assert replay_sleeps and set(replay_sleeps) == {0.15}  # the first load animates
+    assert [c.value for c in at.caption].count(app.REPLAY_GUIDE) == 1
+
+
+def test_replay_speed_choice_persists_and_instant_does_not_animate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replay_sleeps: list[float]
+) -> None:
+    shutil.copytree(FIXTURES / "runs" / DEMO_ID, tmp_path / "runs" / DEMO_ID)
+    at = _app(tmp_path, monkeypatch, tmp_path / "runs", tmp_path / "none")
+    at.session_state["animated"] = {DEMO_ID}  # already seen: a rerun shows the final view
+    at.run()
+    at.sidebar.select_slider(key="delay").set_value(0.0).run()
+    at.run()
+    assert not at.exception
+    assert at.sidebar.select_slider(key="delay").value == 0.0
+    at.sidebar.button(key="replay-again").click().run()
+    assert not at.exception and replay_sleeps == []  # Instant replays never pause
+
+
+def test_replay_this_run_restarts_the_animation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replay_sleeps: list[float]
+) -> None:
+    shutil.copytree(FIXTURES / "runs" / DEMO_ID, tmp_path / "runs" / DEMO_ID)
+    at = _app(tmp_path, monkeypatch, tmp_path / "runs", tmp_path / "none")
+    at.run()
+    first = len(replay_sleeps)
+    assert first > 0
+    at.run()
+    assert len(replay_sleeps) == first  # an ordinary rerun shows the final view at once
+    button = at.sidebar.button(key="replay-again")
+    assert button.label == "↻ Replay this run"
+    button.click().run()
+    assert not at.exception
+    assert len(replay_sleeps) == 2 * first
 
 
 def test_app_empty_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -6,6 +6,7 @@ All notable changes, newest first, one entry per merged pull request. A release 
 
 - **Dependencies:** the python-deps group update (#16), 24 packages. `requirements.txt` is recompiled with uv 0.13.0 so it matches `pyproject.toml`.
 - **Extraction:** trafilatura 2.4 no longer uses `justext` (and `lxml-html-clean` goes with it), which can change how pages are extracted in live runs.
+- **Demo:** replay autoplays at 0.15 s per event, with an on-page guide and a restart button.
 
 ## v1.0.0 (2026-12-07)
 

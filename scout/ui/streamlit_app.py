@@ -87,7 +87,14 @@ ENTRY_ICONS = {
     "memory": "🧠",
     "wait": "⏳",
 }
-NO_KEYS_MESSAGE = "Live mode needs API keys; see README. Replay the example runs below."
+NO_KEYS_MESSAGE = (
+    "Live research needs free Groq/Gemini API keys, so this public demo replays real recorded "
+    "runs. Run it live locally; see the README."
+)
+REPLAY_GUIDE = (
+    "▶ This is a real recorded run, replaying step by step. Use **Replay speed** in the sidebar "
+    "to slow it down or show it instantly, or pick another run under **Recorded run**."
+)
 QUIET_EVENTS = {"llm_call"}  # not worth a re-render during streaming
 WORKFLOW_DOT = """
 digraph scout {
@@ -189,9 +196,12 @@ def friendly_error(where: str, exc: Exception) -> None:
 
 
 def render_badge(badge: str | None) -> None:
-    """Always-visible banner saying whether this is a replay or a live run."""
+    """Always-visible banner: is this a replay or a live run? A replay also says how to use it."""
     if badge:
-        st.info(badge, icon="🔁" if badge.startswith("Replay") else "🟢")
+        replay = badge.startswith("Replay")
+        st.info(badge, icon="🔁" if replay else "🟢")
+        if replay:
+            st.caption(REPLAY_GUIDE)
 
 
 def render_recall(view: RunView) -> None:
@@ -822,6 +832,12 @@ def cached_summary(run_path: str, mtime: float) -> RunSummary | None:
 
 
 REPLAY_SPEEDS = tuple(round(i * 0.05, 2) for i in range(11))  # seconds per event, 0 to 0.5
+DEFAULT_REPLAY_SPEED = 0.15  # the first visit visibly replays the run (~10-20 s)
+
+
+def replay_again(run_id: str) -> None:
+    """Button callback: forget that ``run_id`` was animated, so the rerun replays it again."""
+    st.session_state.setdefault("animated", set()).discard(run_id)
 
 
 def speed_label(seconds: float) -> str:
@@ -856,13 +872,17 @@ def sidebar(cfg: Settings) -> tuple[str, SavedRun | None, float]:
                 key="run",
             )
             st.sidebar.caption(picked.caption)
-            st.sidebar.markdown(
-                chip_html(f"Replay · {picked.run_id}", "info", "↻"), unsafe_allow_html=True
+            st.sidebar.button(
+                "↻ Replay this run",
+                key="replay-again",  # styled as an info chip in theme.css
+                help=f"Play run {picked.run_id} again from the start, at the replay speed below.",
+                on_click=replay_again,
+                args=(picked.run_id,),
             )
         delay = st.sidebar.select_slider(
             "Replay speed (seconds per event)",
             options=REPLAY_SPEEDS,
-            value=0.0,
+            value=DEFAULT_REPLAY_SPEED,
             format_func=speed_label,
             key="delay",
         )
