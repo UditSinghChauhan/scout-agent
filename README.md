@@ -10,6 +10,14 @@ The demo replays a real recorded run step by step (no API key needed); live rese
 
 ![Scout replaying a recorded run: plan, critic retries, verdict and trust panel](docs/img/demo.gif)
 
+## How I know it works
+
+- **Provenance check** ([`17e8102`](docs/adr/0004-deterministic-checks-before-llm-judge.md)). A finding is kept only if its snippet is found in the text Scout retrieved for the cited URL; the stored snippet becomes that exact source span. Run [`20261129-031659-d651`](examples/20261129-031659-d651/) rejected 6 findings this way. The UI badges each claim "found in source", and labels runs recorded before the check "recorded before provenance check" instead of badging them.
+- **Deterministic verifier.** Every claim must cite existing evidence and every number must appear in a cited snippet; one LLM revision pass, then leftovers move to *Unknowns* ([`verifier.py`](scout/agent/verifier.py)).
+- **Reproducible evals.** Metrics are recomputed from committed traces, never typed in; a test fails if `evals/results.md` differs from what the traces produce. `scout replay-run` re-executes a recorded run offline from its cassette and checks the report byte for byte ([ADR 0006](docs/adr/0006-record-replay-cassettes.md)).
+- **Quota-aware ablation suite.** A 42-run paired design (purpose-aware vs generic playbooks, with and without critic and lessons, warm vs cold memory) that resumes after interruptions and refuses to start a run the free-tier quota can't finish ([docs/evals.md](docs/evals.md#ablation-suite)). v1.0 reports reps 1–2 (30 of 42 runs); see [Results](#results).
+- **Blind judge and hand labels.** Key-fact recall against hand-checked ground truth, a blind pairwise judge that counts a win only when both position orders agree, and judge–human agreement (Cohen's κ) on blind hand labels.
+
 ## Four numbers
 
 All four come from the ablation suite `ablation-v1`, at 2 repeats per config and task (n = 2 per cell, 6 runs per config). They are regenerated from the committed runs by the commands in [Results](#results). Rep 3 is in progress and will be published as a v1.0.1 eval update.
@@ -20,14 +28,6 @@ All four come from the ablation suite `ablation-v1`, at 2 repeats per config and
 | **Key facts found** | **5% median (0–11.1%) of hand-checked key facts per purpose-aware brief, n = 6** | Low for every config (10% median over all 30 briefs, best single brief 33.3%). How much comes from briefs not covering these facts and how much from strict match rules has not been separated yet. Ground truth checked on 2026-12-01 against live pages can differ from the pages the runs saw. |
 | **Claims supported** | **34.1% supported, 48.4% partial, 17.5% unsupported (217 claims, judge); judge–human agreement 67.5%, κ = 0.46, n = 40** | Moderate agreement with one annotator. Purpose-aware briefs had the lowest supported share (21.4%) and generic the highest (60.6%). |
 | **Learning with use** | **Cold → warm: −6 LLM calls, −4 tool calls, +5 facts reused (medians, 6 pairs); tokens flat** | Ranges cross zero for LLM calls (−15 to +9) and tokens. Time deltas are affected by the shared cache, so they come second. |
-
-## How I know it works
-
-- **Provenance check** ([`17e8102`](docs/adr/0004-deterministic-checks-before-llm-judge.md)). A finding is kept only if its snippet is found in the text Scout retrieved for the cited URL; the stored snippet becomes that exact source span. Run [`20261129-031659-d651`](examples/20261129-031659-d651/) rejected 6 findings this way. The UI badges each claim "found in source", and labels runs recorded before the check "recorded before provenance check" instead of badging them.
-- **Deterministic verifier.** Every claim must cite existing evidence and every number must appear in a cited snippet; one LLM revision pass, then leftovers move to *Unknowns* ([`verifier.py`](scout/agent/verifier.py)).
-- **Reproducible evals.** Metrics are recomputed from committed traces, never typed in; a test fails if `evals/results.md` differs from what the traces produce. `scout replay-run` re-executes a recorded run offline from its cassette and checks the report byte for byte ([ADR 0006](docs/adr/0006-record-replay-cassettes.md)).
-- **Quota-aware ablation suite.** A 42-run paired design (purpose-aware vs generic playbooks, with and without critic and lessons, warm vs cold memory) that resumes after interruptions and refuses to start a run the free-tier quota can't finish ([docs/evals.md](docs/evals.md#ablation-suite)). v1.0 reports reps 1–2 (30 of 42 runs); see [Results](#results).
-- **Blind judge and hand labels.** Key-fact recall against hand-checked ground truth, a blind pairwise judge that counts a win only when both position orders agree, and judge–human agreement (Cohen's κ) on blind hand labels.
 
 ## Results
 
