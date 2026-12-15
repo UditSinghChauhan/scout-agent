@@ -145,17 +145,15 @@ Future work: scheduled recurring runs (competitor tracking), vector memory for f
 
 ## Docs
 
-| | |
+| Doc | What's in it |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | State machine, event stream, LLM protocol and router, memory, verifier, safety |
-| [docs/interview-walkthrough.md](docs/interview-walkthrough.md) | The architecture diagram explained in 60 seconds, 5 minutes or 20 minutes, with likely questions |
-| [docs/adr/](docs/adr/README.md) | Architecture decision records |
-| [docs/learning.md](docs/learning.md) | How it learns with use, with the three run-pair proofs |
-| [docs/evals.md](docs/evals.md) | Recorded-run evals, the ablation suite and how it is scored |
-| [docs/reliability.md](docs/reliability.md) | Budgets, verifier, SSRF guard, personal data, router |
-| [docs/walkthrough.md](docs/walkthrough.md) | Agentic patterns map, a sample run, UI screenshots |
-| [docs/development.md](docs/development.md) | Dev setup, checks, cassettes, repository map, stack |
-| [docs/SPEC.md](docs/SPEC.md) · [deck (PDF)](docs/Scout_deck.pdf) | Original specification and 12-slide deck |
-| [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) | Threat model, contributing, changes |
+| [Architecture](docs/architecture.md) · [Walkthrough](docs/walkthrough.md) | How one run works, stage by stage, with a real input and output and screenshots of the demo |
+| [Design decisions](docs/adr/README.md) | Why it is built this way, one short page per decision |
+| [Evals](docs/evals.md) · [Learning](docs/learning.md) | How quality is measured, and before-and-after runs that show it reusing what it learned |
+| [Reliability](docs/reliability.md) · [Security](SECURITY.md) | Limits on cost and time, how each claim is checked, and what it defends against when it reads the web |
+| [Development](docs/development.md) | Run it locally, run the checks, and find your way around the code |
+| [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) | How to contribute, and what changed in each release |
+
+Scout began as an entry to the Techvruk AI agentic systems challenge (September 2026): [original specification](docs/SPEC.md) and [12-slide deck (PDF)](docs/Scout_deck.pdf).
 
 MIT [licence](LICENSE). AI coding assistants were used during development, directed and reviewed by the author.
