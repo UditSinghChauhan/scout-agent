@@ -1,0 +1,103 @@
+name: Wake demo
+
+# Keeps the public Streamlit demo awake so a visitor never lands on its sleep page.
+# Streamlit Community Cloud puts an app to sleep after 12 hours without traffic, and a plain
+# HTTP ping is not traffic, so this opens the app in a real browser (scripts/wake_demo.py),
+# presses the wake button if the sleep page shows, and waits until the replay has rendered.
+# The demo is replay-only: a visit makes no LLM calls and this workflow uses no API keys.
+
+on:
+  schedule:
+    # Every 3 hours at :23 (GitHub delays runs at :00 the most). Two dropped or late runs in a
+    # row still land inside the 12-hour window. tests/test_wake_demo.py checks this.
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/wake-demo.yml
+      - scripts/wake_demo.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wake-demo
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    name: open the demo and wait for the replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write # re-enable this workflow so GitHub never auto-disables the schedule
+      issues: write # one tracking issue per outage instead of an email every 3 hours
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install "playwright>=1.55,<2" # same range as the capture extra
+      - run: python -m playwright install --with-deps --only-shell chromium
+
+      - name: Visit the demo
+        id: visit
+        continue-on-error: true # the steps below decide how loudly to report a failure
+        run: python scripts/wake_demo.py --screenshot wake-demo.png
+
+      - name: Save the final page
+        if: always() && steps.visit.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wake-demo-screenshot
+          path: wake-demo.png
+          retention-days: 5
+          if-no-files-found: ignore
+
+      # GitHub disables scheduled workflows in a public repo after 60 days without repository
+      # activity. Re-enabling it through the API resets that clock without dummy commits.
+      - name: Keep this schedule enabled
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/wake-demo.yml/enable" \
+            || echo "::warning::Could not re-enable this workflow; it may be auto-disabled after 60 quiet days."
+
+      # A failure opens one issue and fails this run; later failures of the same outage only
+      # update that issue (no new email) until a good run closes it.
+      - name: Track an outage in one issue
+        id: track
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VISIT: ${{ steps.visit.outcome }}
+          TITLE: Scout demo is not waking up
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open=$(gh issue list --state open --author "app/github-actions" \
+            --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ "$VISIT" = success ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "The demo rendered again in [this run]($RUN_URL)."
+            fi
+            exit 0
+          fi
+          body="The scheduled visit could not get the [live demo](https://scout-agent-bcqfwi4o8mgdxqc3ydjrex.streamlit.app/) to render. Last failed check: $(date -u '+%Y-%m-%d %H:%M UTC'), [run]($RUN_URL) (its summary and screenshot show what the page showed). Wake-demo runs every 3 hours and closes this issue when the demo renders again."
+          if [ -n "$open" ]; then
+            gh issue edit "$open" --body "$body"
+            echo "first_failure=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::The demo is still not rendering; tracked in #$open."
+          else
+            gh issue create --title "$TITLE" --body "$body"
+            echo "first_failure=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fail the run on a new failure
+        if: >-
+          steps.visit.outcome == 'failure' &&
+          (github.event_name != 'schedule' || steps.track.outputs.first_failure != 'false')
+        run: |
+          echo "::error::The demo did not render. See the job summary and the screenshot."
+          exit 1
