@@ -26,7 +26,7 @@ examples/         12 recorded real runs: trace.jsonl, report.md, metrics.json
 evals/            task set, suite, ground truth and results from recorded runs
 tests/            offline tests (fake LLM + fake search), one file per area
 docs/             architecture, ADRs, evals, deck, spec, screenshots
-.github/          CI: lint, format, strict mypy, tests on 3.11–3.13, pinned set, audit, build
+.github/          CI: lint, format, strict mypy, tests on 3.11–3.13, pinned set, audit, build; wake-demo keeps the live demo awake
 ```
 
 ## Built with
