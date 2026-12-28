@@ -36,7 +36,7 @@ dev = [
     "pytest>=9.1",
     "pytest-cov>=7.1",
     "radon>=6.0",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "types-PyYAML",
 ]
 # scripts/capture_demo.py only (README screenshots and GIF); kept out of dev so CI never
